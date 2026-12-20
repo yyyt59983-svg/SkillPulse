@@ -1,0 +1,1 @@
+"""SkillPulse backend application package."""

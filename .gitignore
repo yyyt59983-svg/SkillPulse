@@ -1,0 +1,38 @@
+# Secrets and local environment files
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Databases and local uploads
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+**/uploads/
+
+# Python environments and caches
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+**/.pytest_cache/
+
+# Node dependencies and build artifacts
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+npm-debug.log*
+
+# Workspace/editor/tool metadata
+.cloud-attachments/
+.freebuff/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

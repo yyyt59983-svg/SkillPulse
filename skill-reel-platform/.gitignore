@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/.venv/
+backend/skillpulse.db
+backend/skillpulse.db-journal
+backend/uploads/
+backend/.env
+
+# Node / frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+npm-debug.log*
+
+# Local env and editor files
+.env
+.env.local
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
