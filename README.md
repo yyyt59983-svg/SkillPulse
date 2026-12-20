@@ -6,9 +6,13 @@
 
 **Career Reels, Closed-Loop Explainable Skill AI, QR Certificate Verification & Dual-Portal RBAC Platform**
 
-[![Download Demo ZIP](https://img.shields.io/badge/Download_Demo_ZIP-Click_Here-E8553F?style=for-the-badge)](https://github.com/yyyt59983-svg/SkillPulse/archive/refs/heads/main.zip)
+[![Download Windows EXE](https://img.shields.io/badge/Download_Windows-.EXE-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/yyyt59983-svg/SkillPulse/releases/latest/download/SkillPulse-Demo.exe)
 &nbsp;
-[![Clone Repo](https://img.shields.io/badge/GitHub-yyyt59983--svg%2FSkillPulse-0f172a?style=for-the-badge&logo=github)](https://github.com/yyyt59983-svg/SkillPulse)
+[![Download Android APK](https://img.shields.io/badge/Download_Android-.APK-3DDC84?style=for-the-badge&logo=android&logoColor=0f172a)](https://github.com/yyyt59983-svg/SkillPulse/releases/latest/download/SkillPulse-Demo.apk)
+&nbsp;
+[![Download Source ZIP](https://img.shields.io/badge/Download_Source-ZIP-E8553F?style=for-the-badge)](https://github.com/yyyt59983-svg/SkillPulse/archive/refs/heads/main.zip)
+&nbsp;
+[![Clone Repo](https://img.shields.io/badge/GitHub-Releases-0f172a?style=for-the-badge&logo=github)](https://github.com/yyyt59983-svg/SkillPulse/releases)
 
 ![React 18](https://img.shields.io/badge/Frontend-React%2018%20%2B%20TypeScript-61DAFB?style=flat-square&logo=react&logoColor=0f172a)
 ![FastAPI](https://img.shields.io/badge/Backend-FastAPI%200.115-009688?style=flat-square&logo=fastapi&logoColor=white)
@@ -20,14 +24,19 @@
 
 ---
 
-## Download & Run Demo (1-Click Launch)
+## Download & Run Demo (`.EXE`, `.APK`, or Source)
 
-> **Requirements**: Python 3.11+ and Node.js 20+ installed on Windows (or Docker). No `.env`, API keys, or external database setup is needed to test the complete application.
+Choose whichever installer fits your device:
 
-1. **[Download SkillPulse Demo ZIP](https://github.com/yyyt59983-svg/SkillPulse/archive/refs/heads/main.zip)** (or `git clone https://github.com/yyyt59983-svg/SkillPulse.git`) and extract it.
-2. Double-click **`run-app.bat`** (desktop + LAN multi-device mode) or **`run-mobile.bat`** (9:16 `1080×1920` mobile preview).
-3. The launcher automatically creates `.venv`, installs dependencies, seeds demo accounts, sample jobs, career reels, and certificates, starts both servers, and opens **`http://localhost:5173`**.
-4. Use the **Quick Demo Login (1-click test)** buttons directly on the Sign In screen (or sign in manually with the credentials below).
+| Platform | Download | Notes |
+| --- | --- | --- |
+| **Windows PC (`.exe`)** | **[SkillPulse-Demo.exe](https://github.com/yyyt59983-svg/SkillPulse/releases/latest/download/SkillPulse-Demo.exe)** | Standalone desktop app (FastAPI + React + seeded SQLite). No Python or Node.js required. |
+| **Android Mobile (`.apk`)** | **[SkillPulse-Demo.apk](https://github.com/yyyt59983-svg/SkillPulse/releases/latest/download/SkillPulse-Demo.apk)** | Standalone 9:16 mobile APK with built-in demo engine, QR scanner & camera support. |
+| **Source / Developer ZIP** | **[SkillPulse Main ZIP](https://github.com/yyyt59983-svg/SkillPulse/archive/refs/heads/main.zip)** | Extract and double-click **`run-app.bat`** (desktop + LAN) or **`run-mobile.bat`** (9:16 mobile). |
+
+> Binary releases (`.exe` & `.apk`) are built automatically by GitHub Actions in [build-demo-releases.yml](.github/workflows/build-demo-releases.yml) and published on the [Releases page](https://github.com/yyyt59983-svg/SkillPulse/releases). To build the Windows `.exe` locally, run `skill-reel-platform\build-exe.bat`.
+
+Use the **Quick Demo Login (1-click test)** buttons directly on the Sign In screen (or sign in manually with the credentials below).
 
 ### Demo Test Accounts
 

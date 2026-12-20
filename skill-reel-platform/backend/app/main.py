@@ -1,7 +1,11 @@
+import os
+from pathlib import Path
 from contextlib import asynccontextmanager
+import sys
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
@@ -80,17 +84,6 @@ app.include_router(messages.ws_router)
 app.include_router(settings_router.router)
 
 
-@app.get("/", tags=["Meta"])
-def root():
-    return {
-        "name": settings.app_name,
-        "version": "1.0.0",
-        "docs": "/docs",
-        "health": "/api/health",
-        "meta": "/api/meta",
-    }
-
-
 @app.get("/api/health", tags=["Meta"])
 def health():
     return {
@@ -119,3 +112,50 @@ def meta():
         "formula": "50% Hard Skills + 25% Vector Fit + 15% Verified Credentials + 10% Rejection-Loop Adjustment",
         "demo_accounts": [],
     }
+
+
+def _resolve_frontend_dist() -> Path | None:
+    """Return built React dist directory when running as desktop EXE / standalone server."""
+    candidates: list[Path] = []
+    env_dir = os.environ.get("SKILLPULSE_FRONTEND_DIST", "").strip()
+    if env_dir:
+        candidates.append(Path(env_dir))
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "frontend_dist")
+    for candidate in candidates:
+        resolved = candidate.resolve()
+        if (resolved / "index.html").is_file():
+            return resolved
+    return None
+
+
+_FRONTEND_DIST = _resolve_frontend_dist()
+if _FRONTEND_DIST is not None:
+    assets_dir = _FRONTEND_DIST / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+    @app.get("/", include_in_schema=False)
+    def spa_index():
+        return FileResponse(_FRONTEND_DIST / "index.html")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa_fallback(full_path: str):
+        if full_path.startswith(("api/", "uploads/", "docs", "openapi.json", "redoc")):
+            raise HTTPException(status_code=404, detail="Not found.")
+        candidate = (_FRONTEND_DIST / full_path).resolve()
+        if candidate.is_file() and candidate.is_relative_to(_FRONTEND_DIST):
+            return FileResponse(candidate)
+        return FileResponse(_FRONTEND_DIST / "index.html")
+else:
+
+    @app.get("/", tags=["Meta"])
+    def root():
+        return {
+            "name": settings.app_name,
+            "version": "1.0.0",
+            "docs": "/docs",
+            "health": "/api/health",
+            "meta": "/api/meta",
+        }

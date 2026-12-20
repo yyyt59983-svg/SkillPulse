@@ -1,0 +1,8 @@
+{
+  "appId": "com.skillpulse.demo",
+  "appName": "SkillPulse",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": true
+  }
+}

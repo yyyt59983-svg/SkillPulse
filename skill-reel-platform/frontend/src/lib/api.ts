@@ -87,8 +87,23 @@ function buildQuery(params: object): string {
   return text ? `?${text}` : '';
 }
 
+function isStandaloneOfflineMode(): boolean {
+  if (import.meta.env.VITE_STANDALONE_APK === 'true') return true;
+  if (typeof window === 'undefined' || API_BASE) return false;
+  const proto = window.location.protocol;
+  if (proto === 'capacitor:' || proto === 'ionic:' || proto === 'file:') return true;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.());
+}
+
 async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
   const token = localStorage.getItem(TOKEN_KEY);
+  const offlineBody = options.form ?? options.body;
+  if (isStandaloneOfflineMode()) {
+    setConnectionMode('offline');
+    return (await offlineRequest(method, path, offlineBody, token)) as T;
+  }
+
   const headers: Record<string, string> = {};
   if (options.auth !== false && token) headers.Authorization = `Bearer ${token}`;
   let fetchBody: BodyInit | undefined;
@@ -119,7 +134,6 @@ async function request<T>(method: string, path: string, options: RequestOptions 
     if (error instanceof ApiError) throw error;
     // Network failure or timeout: switch to the local demo engine seamlessly.
     setConnectionMode('offline');
-    const offlineBody = options.form ?? options.body;
     return (await offlineRequest(method, path, offlineBody, token)) as T;
   } finally {
     window.clearTimeout(timeout);

@@ -27,7 +27,11 @@ node_modules/
 **/node_modules/
 dist/
 **/dist/
+dist-exe/
+**/dist-exe/
+*.spec
 npm-debug.log*
+**/android/
 
 # Workspace/editor/tool metadata
 .cloud-attachments/
