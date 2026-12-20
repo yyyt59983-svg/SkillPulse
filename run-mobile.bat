@@ -50,10 +50,10 @@ if not exist "%VENV_PY%" (
     echo [1/5] Backend virtual environment found.
 )
 
-:: Initialize/seed database if empty (idempotent; preserves existing data)
-echo [2/5] Checking database & live OTP status...
+:: Initialize/seed demo database if empty (idempotent; preserves existing data)
+echo [2/5] Initializing demo database ^& accounts...
 pushd "%BACKEND_DIR%"
-"%VENV_PY%" -m app.seed
+"%VENV_PY%" -m app.seed --demo --sample-feed
 if errorlevel 1 (
     popd
     echo [ERROR] Database initialization/seed failed.
@@ -61,12 +61,6 @@ if errorlevel 1 (
     exit /b 1
 )
 "%VENV_PY%" -m app.otp_setup --check
-set "OTP_READY_RC=%errorlevel%"
-if "%OTP_READY_RC%"=="2" (
-    echo.
-    choice /C YN /N /T 8 /D N /M "Live Gmail/SMS OTP is not configured yet. Configure now? [Y/N, continues in 8s]: "
-    if not errorlevel 2 "%VENV_PY%" -m app.otp_setup
-)
 popd
 
 :: Ensure frontend dependencies exist
@@ -128,7 +122,12 @@ echo SkillPulse Mobile Mode is running!
 echo   Open on your phone (same Wi-Fi) : %MOBILE_UI_URL%
 echo   Mobile preview on this PC       : %LOCAL_UI_URL%
 echo.
-echo To configure Gmail/SMS OTP anytime, run setup-otp.bat.
+echo   Demo Test Logins (or use the 1-click Demo Test buttons in the app):
+echo     Seeker (with resume/certs): aarav@skillpulse.dev      / demo1234
+echo     Gmail Seeker              : riyaverma.demo@gmail.com  / Demo@2026
+echo     Verified Company          : recruiter@technova.dev    / demo1234
+echo.
+echo To configure real Gmail/SMS OTP delivery anytime, run setup-otp.bat.
 echo Note: If your phone cannot connect, allow Python/Node through Windows Firewall.
 echo Close the two server terminal windows when you want to stop the app.
 echo.

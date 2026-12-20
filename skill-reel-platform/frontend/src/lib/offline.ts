@@ -41,7 +41,7 @@ import { ApiError } from './errors';
 import { checkPasswordStrength, isGmailEmail } from './security';
 
 const STORAGE_KEY = 'skillpulse_offline_db_v4';
-const SEED_VERSION = 3;
+const SEED_VERSION = 4;
 
 export const OFFLINE_DOMAINS = ['Cybersecurity', 'Data Analysis', 'Full-Stack', 'AI/ML', 'Cloud/DevOps'];
 
@@ -353,12 +353,73 @@ function buildSeed(): OfflineDB {
     },
   });
 
-  // No demo jobs, reels, companies or applications. Company accounts post their
-  // own roles and reels; companies appear in the directory after they share one.
+  // Starter sample jobs, reels, and 1 showcase reel so the demo works immediately out of the box.
+  seeker.seeker_profile?.showcase.push({
+    id: 1,
+    seeker_id: 3,
+    title: 'Live Python + SQL Sales Pipeline Walkthrough',
+    video_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4',
+    skill_tags: ['Python', 'SQL', 'Power BI'],
+    status: 'showcase',
+    notes: '2-minute architecture & dashboard walkthrough for my capstone analytics pipeline.',
+    created_at: daysAgo(1),
+  });
+
+  const job1: OfflineJob = {
+    id: 1, provider_id: 1, title: 'Junior Data Analyst',
+    description: 'Turn product and retail telemetry into decisions using SQL, Python, Power BI, and clear storytelling.',
+    domain_tag: 'Data Analysis', required_skills: ['SQL', 'Python', 'Excel', 'Power BI', 'Statistics'],
+    preferred_skills: ['PostgreSQL', 'Data Visualization', 'Pandas', 'Communication'],
+    experience_level: 'Entry level', location: 'Bengaluru, India (Hybrid)', employment_type: 'Full-time',
+    is_active: true, created_at: daysAgo(5),
+  };
+  const job2: OfflineJob = {
+    id: 2, provider_id: 1, title: 'Associate AI/ML Engineer',
+    description: 'Build explainable semantic retrieval, ranking models, and FastAPI inference endpoints in Python.',
+    domain_tag: 'AI/ML', required_skills: ['Python', 'Machine Learning', 'PyTorch', 'NLP', 'Vector Databases'],
+    preferred_skills: ['LLMs', 'MLOps', 'Docker', 'FastAPI', 'Statistics'],
+    experience_level: 'Entry level', location: 'Remote (India)', employment_type: 'Full-time',
+    is_active: true, created_at: daysAgo(4),
+  };
+  const job3: OfflineJob = {
+    id: 3, provider_id: 2, title: 'Cloud DevOps Engineer',
+    description: 'Automate Kubernetes deployments, CI/CD pipelines, and observability stacks on AWS.',
+    domain_tag: 'Cloud/DevOps', required_skills: ['Linux', 'AWS', 'Docker', 'Kubernetes', 'CI/CD'],
+    preferred_skills: ['Terraform', 'Python', 'Prometheus', 'Bash', 'Git'],
+    experience_level: 'Entry to Mid level', location: 'Hyderabad, India (Hybrid)', employment_type: 'Full-time',
+    is_active: true, created_at: daysAgo(3),
+  };
+
+  const reel1: OfflineReel = {
+    id: 1, author_id: 1, linked_job_id: 1, domain_tag: 'Data Analysis',
+    caption: 'Inside TechNova Labs: how our Data Analysts turn live retail streams into dashboards.',
+    video_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+    likes_count: 14, views_count: 120, shares_count: 4, created_at: daysAgo(4),
+  };
+  const reel2: OfflineReel = {
+    id: 2, author_id: 1, linked_job_id: 2, domain_tag: 'AI/ML',
+    caption: '60-second walkthrough of our Applied AI pod shipping vector ranking in production.',
+    video_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
+    likes_count: 11, views_count: 100, shares_count: 3, created_at: daysAgo(3),
+  };
+  const reel3: OfflineReel = {
+    id: 3, author_id: 2, linked_job_id: 3, domain_tag: 'Cloud/DevOps',
+    caption: 'Tour our CloudForge platform engineering team & zero-downtime release workflow.',
+    video_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4',
+    likes_count: 8, views_count: 80, shares_count: 2, created_at: daysAgo(2),
+  };
+
   const db: OfflineDB = {
-    seed_version: SEED_VERSION, users: [technova, cloudforge, seeker, gmailDemo], jobs: [], reels: [], interactions: [], applications: [], analyses: [], rejections: [],
+    seed_version: SEED_VERSION, users: [technova, cloudforge, seeker, gmailDemo], jobs: [job1, job2, job3], reels: [reel1, reel2, reel3], interactions: [], applications: [], analyses: [], rejections: [],
     follows: [], conversations: [], messages: [], settings: [],
   };
+  syncAfterEvent(db, seeker, 'quick_apply');
+  const firstAppBreakdown = computeMatch(db, seeker, job1);
+  db.applications.push({
+    id: 1, job_id: 1, seeker_id: 3, source_reel_id: 1, match_score: firstAppBreakdown.total,
+    score_breakdown: firstAppBreakdown, status: 'interview', applied_at: daysAgo(2), updated_at: daysAgo(1),
+  });
+  snapshotAnalysis(db, seeker, job1, 'quick_apply');
   return db;
 }
 

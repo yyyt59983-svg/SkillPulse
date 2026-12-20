@@ -12,9 +12,22 @@ from sqlalchemy import func, select
 
 from .config import BACKEND_DIR
 from .database import Base, SessionLocal, engine, init_db
-from .models import Certification, ProviderProfile, SeekerProfile, User, UserInterest
+from .models import (
+    Application,
+    Certification,
+    Job,
+    ProviderProfile,
+    Reel,
+    SeekerProfile,
+    ShowcaseVideo,
+    User,
+    UserInterest,
+)
 from .security import hash_password, sha256_hex
 from .services import taxonomy
+from .services.embeddings import embed
+from .services.feedback import snapshot_analysis
+from .services.matcher import build_job_corpus
 from .services.parser import extract_resume_text
 from .services.storage import save_bytes
 
@@ -88,7 +101,132 @@ def _ensure_gmail_demo_account(db, now: datetime) -> bool:
     return True
 
 
-def seed(reset: bool = False, include_demo: bool = True) -> None:
+def _ensure_sample_feed(db, now: datetime) -> None:
+    """Populate starter roles, career reels, showcase video, and 1 Quick Apply for out-of-the-box demos."""
+    if (db.scalar(select(func.count(Job.id))) or 0) > 0:
+        return
+    technova = db.scalars(select(User).where(User.email == "recruiter@technova.dev")).first()
+    cloudforge = db.scalars(select(User).where(User.email == "talent@cloudforge.dev")).first()
+    aarav = db.scalars(select(User).where(User.email == "aarav@skillpulse.dev")).first()
+    if not (technova and cloudforge):
+        return
+
+    jobs_spec = [
+        (
+            technova.id,
+            "TechNova Labs",
+            {
+                "title": "Junior Data Analyst",
+                "description": "Turn product and retail telemetry into decisions using SQL, Python, Power BI, and clear storytelling.",
+                "domain_tag": "Data Analysis",
+                "required_skills": ["SQL", "Python", "Excel", "Power BI", "Statistics"],
+                "preferred_skills": ["PostgreSQL", "Data Visualization", "Pandas", "Communication"],
+                "experience_level": "Entry level",
+                "location": "Bengaluru, India (Hybrid)",
+                "employment_type": "Full-time",
+                "caption": "Inside TechNova Labs: how our Data Analysts turn live retail streams into dashboards.",
+                "video_url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+            },
+        ),
+        (
+            technova.id,
+            "TechNova Labs",
+            {
+                "title": "Associate AI/ML Engineer",
+                "description": "Build explainable semantic retrieval, ranking models, and FastAPI inference endpoints in Python.",
+                "domain_tag": "AI/ML",
+                "required_skills": ["Python", "Machine Learning", "PyTorch", "NLP", "Vector Databases"],
+                "preferred_skills": ["LLMs", "MLOps", "Docker", "FastAPI", "Statistics"],
+                "experience_level": "Entry level",
+                "location": "Remote (India)",
+                "employment_type": "Full-time",
+                "caption": "60-second walkthrough of our Applied AI pod shipping vector ranking in production.",
+                "video_url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+            },
+        ),
+        (
+            cloudforge.id,
+            "CloudForge Systems",
+            {
+                "title": "Cloud DevOps Engineer",
+                "description": "Automate Kubernetes deployments, CI/CD pipelines, and observability stacks on AWS.",
+                "domain_tag": "Cloud/DevOps",
+                "required_skills": ["Linux", "AWS", "Docker", "Kubernetes", "CI/CD"],
+                "preferred_skills": ["Terraform", "Python", "Prometheus", "Bash", "Git"],
+                "experience_level": "Entry to Mid level",
+                "location": "Hyderabad, India (Hybrid)",
+                "employment_type": "Full-time",
+                "caption": "Tour our CloudForge platform engineering team & zero-downtime release workflow.",
+                "video_url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
+            },
+        ),
+    ]
+
+    created_jobs: list[Job] = []
+    created_reels: list[Reel] = []
+    for idx, (provider_id, company_name, spec) in enumerate(jobs_spec):
+        job = Job(
+            provider_id=provider_id,
+            title=spec["title"],
+            description=spec["description"],
+            domain_tag=spec["domain_tag"],
+            required_skills_json=spec["required_skills"],
+            preferred_skills_json=spec["preferred_skills"],
+            experience_level=spec["experience_level"],
+            location=spec["location"],
+            employment_type=spec["employment_type"],
+            created_at=now - timedelta(days=5 - idx),
+        )
+        job.job_vector = embed(build_job_corpus(job, company_name))
+        db.add(job)
+        db.flush()
+        created_jobs.append(job)
+
+        reel = Reel(
+            author_id=provider_id,
+            role_type="job_provider",
+            linked_job_id=job.id,
+            video_url=spec["video_url"],
+            caption=spec["caption"],
+            domain_tag=job.domain_tag,
+            likes_count=14 - idx * 3,
+            views_count=120 - idx * 20,
+            shares_count=4 - idx,
+            created_at=now - timedelta(days=4 - idx),
+        )
+        db.add(reel)
+        db.flush()
+        created_reels.append(reel)
+
+    if aarav is not None and created_jobs:
+        analysis, breakdown = snapshot_analysis(db, aarav, created_jobs[0], "quick_apply")
+        db.add(
+            Application(
+                job_id=created_jobs[0].id,
+                seeker_id=aarav.id,
+                source_reel_id=created_reels[0].id,
+                match_score=breakdown["total"],
+                score_breakdown_json=breakdown,
+                status="interview",
+                applied_at=now - timedelta(days=2),
+            )
+        )
+        db.add(
+            ShowcaseVideo(
+                seeker_id=aarav.id,
+                title="Live Python + SQL Sales Pipeline Walkthrough",
+                video_url="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4",
+                skill_tags_json=["Python", "SQL", "Power BI"],
+                status="showcase",
+                notes="2-minute architecture & dashboard walkthrough for my capstone analytics pipeline.",
+                created_at=now - timedelta(days=1),
+            )
+        )
+        void_ref = analysis.id
+        _ = void_ref
+
+
+def seed(reset: bool = False, include_demo: bool = True, include_sample_feed: bool = False) -> None:
     if reset:
         Base.metadata.drop_all(bind=engine)
     init_db()
@@ -99,9 +237,15 @@ def seed(reset: bool = False, include_demo: bool = True) -> None:
     try:
         now = datetime.now(timezone.utc)
         if (db.scalar(select(func.count(User.id))) or 0) > 0:
-            if _ensure_gmail_demo_account(db, now):
+            changed = _ensure_gmail_demo_account(db, now)
+            if include_sample_feed:
+                before_jobs = db.scalar(select(func.count(Job.id))) or 0
+                _ensure_sample_feed(db, now)
+                if (db.scalar(select(func.count(Job.id))) or 0) > before_jobs:
+                    changed = True
+            if changed:
                 db.commit()
-                print(f"Added Gmail demo account: {GMAIL_DEMO_EMAIL} (password: {GMAIL_DEMO_PASSWORD})")
+                print(f"Updated demo workspace ({GMAIL_DEMO_EMAIL} / sample feed ready).")
             else:
                 print("SkillPulse data already exists. Use 'python -m app.seed --reset' to rebuild it.")
             return
@@ -213,15 +357,17 @@ def seed(reset: bool = False, include_demo: bool = True) -> None:
         )
 
         _ensure_gmail_demo_account(db, now)
+        if include_sample_feed:
+            _ensure_sample_feed(db, now)
         db.commit()
 
         counts = {
             "companies": db.scalar(select(func.count(ProviderProfile.user_id))),
-            "jobs": 0,
-            "reels": 0,
+            "jobs": db.scalar(select(func.count(Job.id))),
+            "reels": db.scalar(select(func.count(Reel.id))),
             "seekers": db.scalar(select(func.count(User.id)).where(User.role == "job_seeker")),
         }
-        print("SkillPulse baseline data is ready (accounts only, no demo jobs or reels).")
+        print("SkillPulse workspace ready.")
         print(f"  {counts}")
         print("  Demo accounts:")
         print(f"    Gmail Seeker:    {GMAIL_DEMO_EMAIL}  (password: {GMAIL_DEMO_PASSWORD}, phone: +91 98765 01234)")
@@ -236,8 +382,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Initialize SkillPulse database")
     parser.add_argument("--reset", action="store_true", help="Drop all tables before initializing")
     parser.add_argument("--demo", action="store_true", help="Also seed demo accounts for local testing")
+    parser.add_argument("--sample-feed", action="store_true", help="Seed sample jobs, career reels, and showcase entries")
     args = parser.parse_args()
-    seed(reset=args.reset, include_demo=args.demo)
+    seed(reset=args.reset, include_demo=args.demo, include_sample_feed=args.sample_feed)
 
 
 if __name__ == "__main__":

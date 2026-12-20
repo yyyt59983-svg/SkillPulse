@@ -6,6 +6,10 @@
 
 **Career Reels, Closed-Loop Explainable Skill AI, QR Certificate Verification & Dual-Portal RBAC Platform**
 
+[![Download Demo ZIP](https://img.shields.io/badge/Download_Demo_ZIP-Click_Here-E8553F?style=for-the-badge)](https://github.com/yyyt59983-svg/SkillPulse/archive/refs/heads/main.zip)
+&nbsp;
+[![Clone Repo](https://img.shields.io/badge/GitHub-yyyt59983--svg%2FSkillPulse-0f172a?style=for-the-badge&logo=github)](https://github.com/yyyt59983-svg/SkillPulse)
+
 ![React 18](https://img.shields.io/badge/Frontend-React%2018%20%2B%20TypeScript-61DAFB?style=flat-square&logo=react&logoColor=0f172a)
 ![FastAPI](https://img.shields.io/badge/Backend-FastAPI%200.115-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/Vector%20DB-PostgreSQL%20pgvector%20%7C%20SQLite-4169E1?style=flat-square&logo=postgresql&logoColor=white)
@@ -16,7 +20,36 @@
 
 ---
 
+## Download & Run Demo (1-Click Launch)
+
+> **Requirements**: Python 3.11+ and Node.js 20+ installed on Windows (or Docker). No `.env`, API keys, or external database setup is needed to test the complete application.
+
+1. **[Download SkillPulse Demo ZIP](https://github.com/yyyt59983-svg/SkillPulse/archive/refs/heads/main.zip)** (or `git clone https://github.com/yyyt59983-svg/SkillPulse.git`) and extract it.
+2. Double-click **`run-app.bat`** (desktop + LAN multi-device mode) or **`run-mobile.bat`** (9:16 `1080×1920` mobile preview).
+3. The launcher automatically creates `.venv`, installs dependencies, seeds demo accounts, sample jobs, career reels, and certificates, starts both servers, and opens **`http://localhost:5173`**.
+4. Use the **Quick Demo Login (1-click test)** buttons directly on the Sign In screen (or sign in manually with the credentials below).
+
+### Demo Test Accounts
+
+| Portal Role | Test Email | Password | What It Includes Out-of-the-Box |
+| --- | --- | --- | --- |
+| **Job Seeker** | `aarav@skillpulse.dev` | `demo1234` | Parsed PDF resume, Verified & Pending certificates, 1 showcase video reel, 1 active Interview application |
+| **Job Seeker (Gmail)** | `riyaverma.demo@gmail.com` | `Demo@2026` | Gmail-verified seeker (`+91 98765 01234`) for testing dual-channel OTP & security settings |
+| **Company** | `recruiter@technova.dev` | `demo1234` | Verified company (`TechNova Labs`) with 2 live jobs, 2 reels, and applicant pipeline |
+| **Company (Unverified)** | `talent@cloudforge.dev` | `demo1234` | Company (`CloudForge Systems`) with 1 job and 1 reel ready to test company verification |
+
+> If the backend server is offline, the frontend automatically switches to its built-in **`localStorage` demo engine** (`offline.ts`), so all UI flows, Fit % scores, QR tools, and closed-loop tests remain interactive even without Python running.
+
+---
+
 SkillPulse connects **Job Seekers** and **Companies / Job Providers** in a mobile-first (9:16 + desktop responsive) platform. Companies share short career reels tied to open roles, while seekers get an explainable, dynamically updating **Match %** driven by skills, semantic vectors, QR/link-verified certificates, and structured rejection feedback.
+
+### 2-Minute Demo Walkthrough
+
+1. Sign in via **Quick demo login -> Seeker (Aarav)** and browse the **Home** feed to inspect live **Fit %** breakdowns (`50 / 25 / 15 / 10`).
+2. Open **Skill AI** to test the **Domain Ranker**, run a hypothetical **What-If** simulation, or log a structured rejection (`Cloud`) and watch the recovery roadmap update.
+3. Open **Post+** to upload a certificate image/PDF — watch the device inspect visual look & scan embedded QR/links pre-post — or share your profile using **Profile -> Share / QR** & **QR Scan Spot**.
+4. Sign in via **Quick demo login -> Company** (`recruiter@technova.dev`) to inspect applicant **Match %**, move application stages, and post teaser reels in **Studio**.
 
 ---
 

@@ -842,6 +842,45 @@ export default function AuthPage() {
                       Recover deleted account (24h)
                     </button>
                   </div>
+
+                  <div className="border-t border-slate-200/80 pt-3.5">
+                    <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-ink-soft">
+                      Quick demo login (1-click test)
+                    </p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      {[
+                        { label: 'Seeker (Aarav)', sub: 'Resume + Certs', email: 'aarav@skillpulse.dev', pass: 'demo1234' },
+                        { label: 'Seeker (Riya)', sub: 'Gmail Verified', email: 'riyaverma.demo@gmail.com', pass: 'Demo@2026' },
+                        { label: 'Company', sub: 'TechNova Labs', email: 'recruiter@technova.dev', pass: 'demo1234' },
+                      ].map((demo) => (
+                        <button
+                          key={demo.email}
+                          type="button"
+                          disabled={submitting}
+                          onClick={async () => {
+                            setError('');
+                            setRecoveryNotice('');
+                            setCanQuickRecover(false);
+                            set('email')(demo.email);
+                            set('password')(demo.pass);
+                            setSubmitting(true);
+                            try {
+                              await login(demo.email, demo.pass);
+                              navigate(afterAuthPath, { replace: true });
+                            } catch (err) {
+                              setError(errorMessage(err, 'Demo sign-in failed.'));
+                            } finally {
+                              setSubmitting(false);
+                            }
+                          }}
+                          className="rounded-xl border border-slate-200 bg-cloud/50 px-2.5 py-2 text-left transition hover:border-ink/30 hover:bg-cloud disabled:opacity-60"
+                        >
+                          <p className="truncate text-xs font-bold text-ink">{demo.label}</p>
+                          <p className="truncate text-[10px] text-ink-soft">{demo.sub}</p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </form>
               ) : signinMethod === 'recover' ? (
                 <form onSubmit={submitRecover} className="space-y-4">
