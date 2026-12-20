@@ -159,6 +159,18 @@ Run directly from the repository root with the included batch scripts:
 
 ---
 
+## Deploy to the Web (Full-Stack HTTPS)
+
+SkillPulse runs as one unified web service (FastAPI serves `/api/*`, `/uploads/*`, `/api/ws`, and the compiled React SPA over HTTPS):
+
+- **Render (1-Click Blueprint)**: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/yyyt59983-svg/SkillPulse) using [render.yaml](render.yaml).
+- **Railway / Any Docker Host**: Connect this repo using [Dockerfile](Dockerfile) & [railway.toml](railway.toml) (`PORT` auto-detected, health check at `/api/health`).
+- **Recommended Cloud Add-ons**:
+  - Set `DATABASE_URL` to a free [Neon Postgres + pgvector](https://console.neon.tech) URL for persistent cloud storage.
+  - Set `SMTP_USER` / `SMTP_PASSWORD` (Gmail App Password) and `FIREBASE_*` keys in your host's environment settings for live Email + SMS OTP delivery on your public domain.
+
+---
+
 ## Repository Structure
 
 ```text
