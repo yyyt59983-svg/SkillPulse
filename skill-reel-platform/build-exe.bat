@@ -34,6 +34,9 @@ pushd "%BACKEND_DIR%"
   --name SkillPulse-Demo ^
   --distpath "%DIST_OUT%" ^
   --workpath "%TEMP%\skillpulse-pyi-work" ^
+  --exclude-module pytest ^
+  --exclude-module _pytest ^
+  --exclude-module tkinter ^
   --add-data "app\data\skills_taxonomy.json;app\data" ^
   --add-data "seed_assets\sample_resume.pdf;seed_assets" ^
   --add-data "%FRONTEND_DIR%\dist;frontend_dist" ^

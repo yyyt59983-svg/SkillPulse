@@ -47,6 +47,9 @@ jobs:
             --onefile `
             --name SkillPulse-Demo `
             --distpath ../dist-exe `
+            --exclude-module pytest `
+            --exclude-module _pytest `
+            --exclude-module tkinter `
             --add-data "app/data/skills_taxonomy.json;app/data" `
             --add-data "seed_assets/sample_resume.pdf;seed_assets" `
             --add-data "../frontend/dist;frontend_dist" `
@@ -85,7 +88,12 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-cap6-${{ hashFiles('skill-reel-platform/frontend/capacitor.config.json') }}
 
       - name: Build Standalone Mobile Frontend
         working-directory: skill-reel-platform/frontend
@@ -101,21 +109,14 @@ jobs:
         run: |
           npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap add android
-          python3 -c '
-          from pathlib import Path
-          m = Path("android/app/src/main/AndroidManifest.xml")
-          txt = m.read_text()
-          if "android.permission.CAMERA" not in txt:
-              txt = txt.replace("<application", "<uses-permission android:name=\"android.permission.CAMERA\" />\n    <application", 1)
-          m.write_text(txt)
-          '
+          python3 -c 'from pathlib import Path; m=Path("android/app/src/main/AndroidManifest.xml"); t=m.read_text(); m.write_text(t if "android.permission.CAMERA" in t else t.replace("<application", "<uses-permission android:name=\"android.permission.CAMERA\" />\n    <application", 1))'
           npx cap sync android
 
       - name: Compile Android Debug APK
         working-directory: skill-reel-platform/frontend/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk ../../../SkillPulse-Demo.apk
 
       - uses: actions/upload-artifact@v4
