@@ -29,6 +29,13 @@ async def lifespan(_: FastAPI):
     init_db()
     with SessionLocal() as db:
         purge_expired_deleted_accounts(db)
+        if os.environ.get("VERCEL"):
+            from sqlalchemy import func, select
+            from .models import User
+            from .seed import seed
+
+            if (db.scalar(select(func.count(User.id))) or 0) == 0:
+                seed(include_demo=True, include_sample_feed=True)
     hub.set_loop(asyncio.get_running_loop())
 
     async def _purge_loop() -> None:

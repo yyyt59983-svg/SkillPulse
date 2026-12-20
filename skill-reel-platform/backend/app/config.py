@@ -1,10 +1,13 @@
 from functools import lru_cache
+import os
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ROOT_DIR = BACKEND_DIR.parent
+IS_VERCEL = bool(os.environ.get("VERCEL"))
 
 
 class Settings(BaseSettings):
@@ -14,8 +17,12 @@ class Settings(BaseSettings):
     api_prefix: str = "/api"
     secret_key: str = "skillpulse-dev-secret-change-me-in-production-2026"
     access_token_expire_minutes: int = 60 * 24 * 7
-    database_url: str = "sqlite:///./skillpulse.db"
-    upload_dir: str = str(BACKEND_DIR / "uploads")
+    database_url: str = Field(
+        default="sqlite:////tmp/skillpulse.db" if IS_VERCEL else "sqlite:///./skillpulse.db"
+    )
+    upload_dir: str = Field(
+        default="/tmp/skillpulse_uploads" if IS_VERCEL else str(BACKEND_DIR / "uploads")
+    )
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
     embedding_dim: int = 384
     embedding_api_url: str = ""
@@ -60,7 +67,14 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+        origins = [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+        for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+            host = os.environ.get(env_key, "").strip()
+            if host:
+                origin = host if host.startswith(("http://", "https://")) else f"https://{host}"
+                if origin not in origins:
+                    origins.append(origin)
+        return origins
 
     @property
     def upload_path(self) -> Path:

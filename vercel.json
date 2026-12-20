@@ -1,12 +1,19 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "cd skill-reel-platform/frontend && npm ci",
-  "buildCommand": "cd skill-reel-platform/frontend && npm run build",
-  "outputDirectory": "skill-reel-platform/frontend/dist",
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/index.html"
+  "services": {
+    "frontend": {
+      "root": "skill-reel-platform/frontend/"
+    },
+    "backend": {
+      "root": "skill-reel-platform/backend/",
+      "entrypoint": "app.main:app"
     }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": { "service": "backend" } },
+    { "source": "/uploads/(.*)", "destination": { "service": "backend" } },
+    { "source": "/docs(.*)", "destination": { "service": "backend" } },
+    { "source": "/openapi.json", "destination": { "service": "backend" } },
+    { "source": "/(.*)", "destination": { "service": "frontend" } }
   ]
 }
