@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "cd skill-reel-platform/frontend && npm ci",
+  "buildCommand": "cd skill-reel-platform/frontend && npm run build",
+  "outputDirectory": "skill-reel-platform/frontend/dist",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

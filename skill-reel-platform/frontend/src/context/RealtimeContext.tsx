@@ -38,7 +38,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!user) {
+    if (!user || mode === 'offline') {
       setUnread(0);
       setConnected(false);
       return;

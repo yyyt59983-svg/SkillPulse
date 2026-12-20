@@ -163,7 +163,8 @@ Run directly from the repository root with the included batch scripts:
 
 SkillPulse runs as one unified web service (FastAPI serves `/api/*`, `/uploads/*`, `/api/ws`, and the compiled React SPA over HTTPS):
 
-- **Render (1-Click Blueprint)**: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/yyyt59983-svg/SkillPulse) using [render.yaml](render.yaml).
+- **Vercel (1-Click Frontend / Demo Deploy)**: [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/yyyt59983-svg/SkillPulse) using [vercel.json](vercel.json) (works out-of-the-box in demo mode, or set `VITE_API_URL` in Vercel to point to your live FastAPI backend).
+- **Render (1-Click Full-Stack Blueprint)**: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/yyyt59983-svg/SkillPulse) using [render.yaml](render.yaml).
 - **Railway / Any Docker Host**: Connect this repo using [Dockerfile](Dockerfile) & [railway.toml](railway.toml) (`PORT` auto-detected, health check at `/api/health`).
 - **Recommended Cloud Add-ons**:
   - Set `DATABASE_URL` to a free [Neon Postgres + pgvector](https://console.neon.tech) URL for persistent cloud storage.

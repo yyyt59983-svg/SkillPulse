@@ -118,6 +118,10 @@ async function request<T>(method: string, path: string, options: RequestOptions 
   const timeout = window.setTimeout(() => controller.abort(), options.timeoutMs ?? 12_000);
   try {
     const response = await fetch(`${API_BASE}${path}`, { method, headers, body: fetchBody, signal: controller.signal });
+    const contentType = response.headers.get('content-type') || '';
+    if (response.status !== 204 && !contentType.includes('application/json')) {
+      throw new Error('Static host returned non-JSON response.');
+    }
     if (!response.ok) {
       let payload: unknown = null;
       try {
