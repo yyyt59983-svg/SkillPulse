@@ -479,6 +479,9 @@ function publicUser(user: OfflineUser, db?: OfflineDB): User {
     copy.followers_count = stats.followers_count;
     copy.following_count = stats.following_count;
     copy.pending_follow_requests_count = stats.pending_requests_count;
+    if (copy.role === 'job_seeker' && copy.seeker_profile) {
+      copy.seeker_profile.skill_ai_summary = buildOfflineSkillAISummary(db, user);
+    }
   }
   return copy;
 }
@@ -1032,6 +1035,7 @@ function profileCard(db: OfflineDB, target: OfflineUser, viewer: OfflineUser): P
       };
       base.showcase_count = profile.showcase.length;
       base.showcase = [...profile.showcase];
+      base.skill_ai_summary = buildOfflineSkillAISummary(db, target);
       base.posts_count = profile.certificates.length + profile.showcase.length;
       base.certificates = profile.certificates.map((cert) => ({
         id: cert.id, title: cert.title, issuer: cert.issuer, file_url: cert.file_url, file_name: cert.file_name, mapped_skills: normalizeSkills(cert.mapped_skills),
@@ -1702,7 +1706,7 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     const latest = jobId ? db.analyses.filter((row) => row.seeker_id === user.id && row.job_id === jobId).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)[0] : null;
     return {
       filename: file.name, resume_url: profile.resume_url, resume_preview: resumeSnippet(text, 1200), parsed_skills: parsed,
-      all_skills: profile.skills, sync, analysis: latest ? analysisPayload(db, latest) : null, user: publicUser(user),
+      all_skills: profile.skills, sync, analysis: latest ? analysisPayload(db, latest) : null, domain_ranker: domainRank(db, user), user: publicUser(user, db),
     };
   }
   if (method === 'GET' && path === '/api/ai/domain-ranker') {
@@ -2256,9 +2260,16 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
 function domainRank(db: OfflineDB, user: OfflineUser): DomainRanker {
   const profile = user.seeker_profile;
   if (!profile) throw new ApiError(400, 'Seeker profile is missing for this user.');
-  const acquired = new Set(normalizeSkills(profile.skills));
+  const acquired = new Set(normalizeSkills([
+    ...profile.skills,
+    ...extractSkills(profile.resume_text_preview),
+    ...profile.certificates.flatMap((c) => [...c.mapped_skills, ...extractSkills(c.title)]),
+    ...profile.showcase.flatMap((s) => [...s.skill_tags, ...extractSkills(`${s.title} ${s.notes}`)]),
+  ]));
+  const activeJobs = db.jobs.filter((j) => j.is_active);
   const rows: DomainRankRow[] = OFFLINE_DOMAINS.map((domain): DomainRankRow => {
     const skills = SKILL_ROWS.filter(([, skillDomain]) => skillDomain === domain).map(([name]) => name);
+    const domainSet = new Set(skills);
     const overlap = skills.filter((skill) => acquired.has(skill)).sort();
     const skillSignal = Math.min(1, overlap.length / 3);
     const interestSignal = user.interests.includes(domain) ? 1 : 0;
@@ -2267,14 +2278,135 @@ function domainRank(db: OfflineDB, user: OfflineUser): DomainRanker {
       domain_tag: domain, required_skills: skills, preferred_skills: [], experience_level: 'Entry level', location: 'Remote', employment_type: 'Full-time', is_active: true, created_at: '', updated_at: '',
     };
     const semanticSignal = semanticSimilarity(user, pseudoJob);
-    return { domain, probability: 0, raw_score: 0.55 * skillSignal + 0.25 * interestSignal + 0.2 * semanticSignal, skill_signal: round(skillSignal, 3), interest_signal: interestSignal, semantic_signal: round(semanticSignal, 3), evidence_skills: overlap, domain_skills: skills };
+    const domainJobs = activeJobs.filter((j) => j.domain_tag === domain);
+    const jobReq = new Set<string>();
+    for (const j of domainJobs) for (const s of normalizeSkills(j.required_skills)) jobReq.add(s);
+    const matchedSkills = Array.from(new Set([
+      ...overlap,
+      ...Array.from(jobReq).filter((s) => acquired.has(s)),
+    ])).sort();
+    const missingSkills = [
+      ...Array.from(jobReq).filter((s) => !acquired.has(s)).sort(),
+      ...skills.filter((s) => !jobReq.has(s) && !acquired.has(s)).sort(),
+    ].slice(0, 6);
+    const certWeights = profile.certificates
+      .filter((c) => [...c.mapped_skills, ...extractSkills(c.title)].some((s) => domainSet.has(s)))
+      .map((c) => (c.verified_status === 'verified' ? 1 : c.verified_status === 'pending_review' ? 0.55 : 0.3));
+    const certSignal = certWeights.length ? Math.min(1, sum(certWeights) / 2) : 0;
+    const coreTarget = Math.max(4, Math.min(6, skills.length));
+    let covSignal = Math.min(1, overlap.length / coreTarget);
+    if (matchedSkills.length > overlap.length) {
+      covSignal = Math.min(1, covSignal + 0.08 * Math.min(1, (matchedSkills.length - overlap.length) / 3));
+    }
+    const benchmarkPct = 100 * (
+      0.58 * covSignal
+      + 0.22 * Math.min(1, semanticSignal * 1.45)
+      + 0.12 * interestSignal
+      + 0.08 * certSignal
+    );
+    let readinessPct = round(Math.min(99, Math.max(0, benchmarkPct)), 1);
+    if (domainJobs.length) {
+      const avgFit = sum(domainJobs.map((j) => computeMatch(db, user, j).total)) / domainJobs.length;
+      readinessPct = round(Math.min(99, Math.max(0, 0.55 * benchmarkPct + 0.45 * avgFit)), 1);
+    }
+    return {
+      domain,
+      probability: 0,
+      readiness_pct: readinessPct,
+      raw_score: 0.55 * skillSignal + 0.25 * interestSignal + 0.2 * semanticSignal,
+      skill_signal: round(skillSignal, 3),
+      interest_signal: interestSignal,
+      semantic_signal: round(semanticSignal, 3),
+      evidence_skills: overlap,
+      matched_skills: matchedSkills,
+      missing_skills: missingSkills,
+      jobs_in_field: domainJobs.length,
+      cert_skills_count: overlap.length,
+      benchmark_target_count: coreTarget,
+      domain_skills: skills,
+    };
   });
   const peak = Math.max(...rows.map((row) => row.raw_score));
   const exps = rows.map((row) => Math.exp(6 * (row.raw_score - peak)));
   const total = sum(exps) || 1;
   rows.forEach((row, index) => { row.probability = round((exps[index] / total) * 100, 1); row.raw_score = round(row.raw_score, 3); });
-  rows.sort((a, b) => b.probability - a.probability);
-  return { source: 'offline-lexical-cosine', interests: [...user.interests], acquired_skills: Array.from(acquired).sort(), ranking: rows, top_domain: rows[0]?.domain ?? null, method: 'Softmax over 55% skill overlap, 25% Interest Matrix and 20% vector similarity.' };
+  rows.sort((a, b) => b.probability - a.probability || (b.readiness_pct ?? 0) - (a.readiness_pct ?? 0));
+  const bestReady = rows.reduce((best, r) => ((r.readiness_pct ?? 0) > (best?.readiness_pct ?? -1) ? r : best), rows[0]);
+  return {
+    source: 'offline-lexical-cosine',
+    interests: [...user.interests],
+    acquired_skills: Array.from(acquired).sort(),
+    ranking: rows,
+    top_domain: rows[0]?.domain ?? null,
+    top_readiness_domain: bestReady?.domain ?? null,
+    top_readiness_pct: bestReady?.readiness_pct ?? 0,
+    method: 'Per-field job readiness % (58% skill coverage, 22% semantic fit, 12% interest, 8% credentials, blended with live field roles) alongside softmax track probability.',
+  };
+}
+
+function buildOfflineSkillAISummary(db: OfflineDB, user: OfflineUser) {
+  const profile = user.seeker_profile;
+  if (!profile) return undefined;
+  const ranker = domainRank(db, user);
+  const claimed = new Set(normalizeSkills(profile.claimed_skills ?? profile.skills));
+  const resumeSkills = new Set(extractSkills(profile.resume_text_preview));
+  const textSkills = new Set(extractSkills(`${user.headline} ${user.bio}`));
+  const certCounts = new Map<string, number>();
+  const verifiedSet = new Set<string>();
+  for (const cert of profile.certificates) {
+    for (const skill of new Set([...cert.mapped_skills, ...extractSkills(cert.title)])) {
+      certCounts.set(skill, (certCounts.get(skill) ?? 0) + 1);
+      if (cert.verified_status === 'verified') verifiedSet.add(skill);
+    }
+  }
+  const reelCounts = new Map<string, number>();
+  for (const item of profile.showcase) {
+    for (const skill of new Set([...item.skill_tags, ...extractSkills(`${item.title} ${item.notes}`)])) {
+      reelCounts.set(skill, (reelCounts.get(skill) ?? 0) + 1);
+    }
+  }
+  const allSkills = new Set([...claimed, ...resumeSkills, ...textSkills, ...certCounts.keys(), ...reelCounts.keys()]);
+  const strongSkills = Array.from(allSkills).sort().map((skill) => {
+    let score = 52;
+    const sources: string[] = [];
+    if (claimed.has(skill) || textSkills.has(skill)) sources.push('Profile');
+    if (resumeSkills.has(skill)) { score += 22; sources.push('Resume'); }
+    const cNum = certCounts.get(skill) ?? 0;
+    const isVer = verifiedSet.has(skill);
+    if (cNum > 0) {
+      score += (isVer ? 22 : 16) + Math.min(8, (cNum - 1) * 4);
+      sources.push(isVer ? 'Verified Certificate' : 'Certificate Post');
+    }
+    const rNum = reelCounts.get(skill) ?? 0;
+    if (rNum > 0) { score += Math.min(15, 10 + (rNum - 1) * 3); sources.push('Showcase Reel'); }
+    const dom = SKILL_ROWS.find(([name]) => name === skill)?.[1] ?? 'Full-Stack';
+    if (user.interests.includes(dom)) score += 4;
+    return { skill, domain: dom, strength_pct: Math.min(99, Math.max(45, score)), sources, verified: isVer };
+  }).sort((a, b) => b.strength_pct - a.strength_pct || Number(b.verified) - Number(a.verified) || a.skill.localeCompare(b.skill));
+
+  const fields = ranker.ranking
+    .map((r) => ({
+      domain: r.domain,
+      readiness_pct: r.readiness_pct ?? r.probability,
+      probability: r.probability,
+      matched_skills: r.matched_skills ?? r.evidence_skills,
+      missing_skills: r.missing_skills ?? [],
+      jobs_in_field: r.jobs_in_field ?? 0,
+      cert_skills_count: r.cert_skills_count ?? r.evidence_skills.length,
+    }))
+    .sort((a, b) => b.readiness_pct - a.readiness_pct || b.probability - a.probability);
+
+  return {
+    top_field: fields[0]?.domain ?? null,
+    top_field_pct: fields[0]?.readiness_pct ?? 0,
+    posts_analyzed: profile.certificates.length + profile.showcase.length,
+    certificates_count: profile.certificates.length,
+    showcase_count: profile.showcase.length,
+    resume_analyzed: Boolean(profile.resume_text_preview.trim()),
+    total_skills: strongSkills.length,
+    fields,
+    strong_skills: strongSkills.slice(0, 14),
+  };
 }
 
 function providerAnalytics(db: OfflineDB, providerId: number): ProviderAnalytics {

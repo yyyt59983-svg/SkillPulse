@@ -32,6 +32,7 @@ import { errorMessage } from '../lib/errors';
 import { compactNumber, cx, domainStyle } from '../lib/format';
 import type { ProfileCard } from '../types';
 import { ProfileShareModal } from './QrToolsModal';
+import { SkillAISummaryCard } from './SkillAISummaryCard';
 import { ProfileConnectionsModal } from './SocialConnectionsModal';
 import { Avatar, Modal, Notice, ProviderBlueBadge, StatusPill } from './ui';
 
@@ -512,6 +513,12 @@ export function ProfileCardContent({
               </div>
             </div>
           )}
+
+          <SkillAISummaryCard
+            summary={profile.skill_ai_summary}
+            viewerRole={profile.is_self ? 'self' : 'visitor'}
+            compact
+          />
         </>
       )}
 

@@ -24,7 +24,7 @@ from .models import (
     UserInterest,
 )
 from .services import taxonomy
-from .services.matcher import compute_match, seeker_interests
+from .services.matcher import compute_match, seeker_interests, seeker_skill_strength_summary
 from .services.parser import resume_snippet
 
 STATUS_LABELS = {
@@ -204,6 +204,7 @@ def user_out(db: Session, user: User) -> dict:
                         .order_by(ShowcaseVideo.created_at.desc())
                     ).all()
                 ],
+                "skill_ai_summary": seeker_skill_strength_summary(db, user),
             }
     else:
         profile = db.get(ProviderProfile, user.id)
@@ -684,6 +685,7 @@ def public_profile_out(db: Session, user: User, viewer_id: int | None = None) ->
                     ),
                     "showcase_count": len(showcases),
                     "showcase": [showcase_out(row) for row in showcases],
+                    "skill_ai_summary": seeker_skill_strength_summary(db, user),
                     "certificates": [
                         {
                             "id": cert.id,

@@ -34,6 +34,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { useNavigate } from 'react-router-dom';
 import { ProfileCoverBanner, ProfileCoverModalRow, useCoverUpload } from '../../components/ProfileCover';
 import { ProfileShareModal, profileShareUrl, QrScannerModal } from '../../components/QrToolsModal';
+import { SkillAISummaryCard } from '../../components/SkillAISummaryCard';
 import { FollowRequestsPanel, ProfileConnectionsModal } from '../../components/SocialConnectionsModal';
 import { StarRatingBadge } from '../../components/UserProfileModal';
 import {
@@ -870,6 +871,9 @@ export default function SeekerProfilePage() {
           Match % is a live snapshot stored with each application. Uploading a certificate or logging feedback recalculates it automatically.
         </div>
       </section>
+
+      {/* Overall AI Skill & Field Strength at end of profile (visible to companies & visitors too) */}
+      <SkillAISummaryCard summary={profile.seeker_profile?.skill_ai_summary} viewerRole="self" />
 
       {/* Edit profile modal */}
       <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit seeker profile" subtitle="Changes update your profile vector, reel ranking and stored application scores." size="lg">

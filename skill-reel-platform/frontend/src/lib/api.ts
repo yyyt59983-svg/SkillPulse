@@ -294,6 +294,7 @@ export const api = {
         all_skills: string[];
         sync: SyncResult;
         analysis: Analysis | null;
+        domain_ranker?: DomainRanker;
         user: User;
       }>('POST', '/api/ai/resume', { form, timeoutMs: 60_000 });
     },

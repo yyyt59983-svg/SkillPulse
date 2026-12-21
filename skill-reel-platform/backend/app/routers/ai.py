@@ -143,6 +143,7 @@ async def upload_resume(
         "all_skills": [skill for skill in user_out(db, current_user)["seeker_profile"]["skills"]],
         "sync": sync,
         "analysis": _analysis_payload(db, latest) if latest else None,
+        "domain_ranker": domain_ranker(db, current_user),
         "user": user_out(db, current_user),
     }
 

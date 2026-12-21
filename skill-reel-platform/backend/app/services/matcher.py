@@ -449,15 +449,29 @@ def compute_match(
 
 
 def domain_ranker(db: Session, seeker_user: User) -> dict:
-    """Rank the five career tracks with a softmax over skills, interests and vector fit."""
+    """Rank the five career tracks with softmax probability plus independent per-field job readiness %."""
+    from sqlalchemy import select
+    from ..models import Job, ShowcaseVideo
+
     seeker = db.get(SeekerProfile, seeker_user.id)
     if seeker is None:
         raise ValueError("Seeker profile is missing for this user.")
     certs = seeker_certs(db, seeker_user.id)
+    showcases = list(
+        db.scalars(select(ShowcaseVideo).where(ShowcaseVideo.seeker_id == seeker_user.id)).all()
+    )
     interests = seeker_interests(db, seeker_user.id)
     base = base_skills(seeker, seeker_user)
-    acquired = set(taxonomy.normalize_skills(base + list(cert_factor_map(certs).keys())))
+    cert_skill_map = cert_factor_map(certs)
+    acquired = set(taxonomy.normalize_skills(base + list(cert_skill_map.keys())))
+    for item in showcases:
+        acquired |= set(taxonomy.normalize_skills(item.skill_tags_json or []))
+        acquired |= set(taxonomy.extract_skills(f"{item.title} {item.notes}"))
+    for cert in certs:
+        acquired |= set(taxonomy.extract_skills(cert.title or ""))
+
     vector, source, _, _, _ = profile_vector(db, seeker_user, seeker)
+    active_jobs = list(db.scalars(select(Job).where(Job.is_active.is_(True))).all())
 
     rows: list[dict] = []
     for domain in taxonomy.domains():
@@ -471,14 +485,61 @@ def domain_ranker(db: Session, seeker_user: User) -> dict:
         )
         semantic_signal = cosine_similarity(vector, domain_vec)
         raw = 0.55 * skill_signal + 0.25 * interest_signal + 0.20 * semantic_signal
+
+        domain_jobs = [job for job in active_jobs if job.domain_tag == domain]
+        job_req_skills: set[str] = set()
+        for job in domain_jobs:
+            job_req_skills |= set(taxonomy.normalize_skills(job.required_skills_json or []))
+        matched_skills = sorted(overlap if not job_req_skills else (set(overlap) | (acquired & job_req_skills)))
+        gap_priority = sorted(job_req_skills - acquired) + sorted((domain_set - job_req_skills) - acquired)
+        missing_skills: list[str] = []
+        for s in gap_priority:
+            if s not in missing_skills:
+                missing_skills.append(s)
+            if len(missing_skills) >= 6:
+                break
+
+        domain_cert_weights = [
+            CERT_STATUS_FACTOR.get(cert.verified_status, 0.35)
+            for cert in certs
+            if (set(taxonomy.normalize_skills(cert.mapped_skills_json or [])) | set(taxonomy.extract_skills(cert.title or "")))
+            & domain_set
+        ]
+        cert_skills_in_domain = sorted(set(cert_skill_map.keys()) & domain_set)
+        domain_cert_signal = min(1.0, sum(domain_cert_weights) / 2.0) if domain_cert_weights else 0.0
+
+        core_target = max(4, min(6, len(skills)))
+        cov_signal = min(1.0, len(overlap) / float(core_target))
+        if len(matched_skills) > len(overlap):
+            cov_signal = min(1.0, cov_signal + 0.08 * min(1.0, (len(matched_skills) - len(overlap)) / 3.0))
+        semantic_scaled = min(1.0, max(0.0, semantic_signal * 1.45))
+        benchmark_pct = 100.0 * (
+            0.58 * cov_signal
+            + 0.22 * semantic_scaled
+            + 0.12 * interest_signal
+            + 0.08 * domain_cert_signal
+        )
+        if domain_jobs:
+            job_scores = [compute_match(db, seeker_user, job)["total"] for job in domain_jobs]
+            avg_job_fit = sum(job_scores) / len(job_scores)
+            readiness_pct = _round(min(99.0, max(0.0, 0.55 * benchmark_pct + 0.45 * avg_job_fit)), 1)
+        else:
+            readiness_pct = _round(min(99.0, max(0.0, benchmark_pct)), 1)
+
         rows.append(
             {
                 "domain": domain,
                 "raw_score": raw,
+                "readiness_pct": readiness_pct,
                 "skill_signal": _round(skill_signal, 3),
                 "interest_signal": interest_signal,
                 "semantic_signal": _round(semantic_signal, 3),
                 "evidence_skills": overlap,
+                "matched_skills": matched_skills,
+                "missing_skills": missing_skills,
+                "jobs_in_field": len(domain_jobs),
+                "cert_skills_count": len(cert_skills_in_domain),
+                "benchmark_target_count": core_target,
                 "domain_skills": skills,
             }
         )
@@ -490,12 +551,125 @@ def domain_ranker(db: Session, seeker_user: User) -> dict:
     for row, value in zip(rows, exps):
         row["probability"] = _round(value / total * 100.0, 1)
         row["raw_score"] = _round(row["raw_score"], 3)
-    rows.sort(key=lambda row: row["probability"], reverse=True)
+    rows.sort(key=lambda row: (row["probability"], row["readiness_pct"]), reverse=True)
+    best_ready = max(rows, key=lambda row: row["readiness_pct"], default=None)
     return {
         "source": source,
         "interests": interests,
         "acquired_skills": sorted(acquired),
         "ranking": rows,
         "top_domain": rows[0]["domain"] if rows else None,
-        "method": "Softmax over 55% skill overlap, 25% Interest Matrix and 20% vector similarity.",
+        "top_readiness_domain": best_ready["domain"] if best_ready else None,
+        "top_readiness_pct": best_ready["readiness_pct"] if best_ready else 0.0,
+        "method": "Per-field job readiness % (58% skill coverage, 22% semantic fit, 12% interest, 8% credentials, blended with live field roles) alongside softmax track probability.",
+    }
+
+
+def seeker_skill_strength_summary(db: Session, seeker_user: User) -> dict:
+    """Compute overall AI field readiness & skill strength % from all uploaded posts, reels, resume, and skills."""
+    from sqlalchemy import select
+    from ..models import ShowcaseVideo
+
+    seeker = db.get(SeekerProfile, seeker_user.id)
+    if seeker is None:
+        return {
+            "top_field": None,
+            "top_field_pct": 0.0,
+            "posts_analyzed": 0,
+            "certificates_count": 0,
+            "showcase_count": 0,
+            "resume_analyzed": False,
+            "total_skills": 0,
+            "fields": [],
+            "strong_skills": [],
+        }
+
+    ranker = domain_ranker(db, seeker_user)
+    certs = seeker_certs(db, seeker_user.id)
+    showcases = list(
+        db.scalars(select(ShowcaseVideo).where(ShowcaseVideo.seeker_id == seeker_user.id)).all()
+    )
+    interests = set(seeker_interests(db, seeker_user.id))
+    claimed_set = set(taxonomy.normalize_skills(seeker.skills_json or []))
+    resume_skills = set(taxonomy.extract_skills(seeker.resume_text or ""))
+    profile_text_skills = set(
+        taxonomy.extract_skills(f"{seeker_user.headline or ''} {seeker_user.bio or ''}")
+    )
+
+    cert_counts: dict[str, int] = {}
+    verified_skills_set: set[str] = set()
+    for cert in certs:
+        c_skills = set(taxonomy.normalize_skills(cert.mapped_skills_json or [])) | set(
+            taxonomy.extract_skills(cert.title or "")
+        )
+        for skill in c_skills:
+            cert_counts[skill] = cert_counts.get(skill, 0) + 1
+            if cert.verified_status == "verified":
+                verified_skills_set.add(skill)
+
+    reel_counts: dict[str, int] = {}
+    for reel in showcases:
+        r_skills = set(taxonomy.normalize_skills(reel.skill_tags_json or [])) | set(
+            taxonomy.extract_skills(f"{reel.title} {reel.notes}")
+        )
+        for skill in r_skills:
+            reel_counts[skill] = reel_counts.get(skill, 0) + 1
+
+    all_skills = claimed_set | resume_skills | profile_text_skills | set(cert_counts.keys()) | set(reel_counts.keys())
+    strong_skills: list[dict] = []
+    for skill in sorted(all_skills):
+        score = 52
+        sources: list[str] = []
+        if skill in claimed_set or skill in profile_text_skills:
+            sources.append("Profile")
+        if skill in resume_skills:
+            score += 22
+            sources.append("Resume")
+        c_num = cert_counts.get(skill, 0)
+        if c_num > 0:
+            is_ver = skill in verified_skills_set
+            score += (22 if is_ver else 16) + min(8, (c_num - 1) * 4)
+            sources.append("Verified Certificate" if is_ver else "Certificate Post")
+        r_num = reel_counts.get(skill, 0)
+        if r_num > 0:
+            score += min(15, 10 + (r_num - 1) * 3)
+            sources.append("Showcase Reel")
+        dom = taxonomy.skill_domain(skill)
+        if dom in interests:
+            score += 4
+        strong_skills.append(
+            {
+                "skill": skill,
+                "domain": dom,
+                "strength_pct": min(99, max(45, int(score))),
+                "sources": sources,
+                "verified": skill in verified_skills_set,
+            }
+        )
+
+    strong_skills.sort(key=lambda item: (item["strength_pct"], item["verified"], item["skill"]), reverse=True)
+    fields_sorted = sorted(ranker["ranking"], key=lambda row: (row["readiness_pct"], row["probability"]), reverse=True)
+    top_field = fields_sorted[0] if fields_sorted else None
+
+    return {
+        "top_field": top_field["domain"] if top_field else None,
+        "top_field_pct": top_field["readiness_pct"] if top_field else 0.0,
+        "posts_analyzed": len(certs) + len(showcases),
+        "certificates_count": len(certs),
+        "showcase_count": len(showcases),
+        "resume_analyzed": bool((seeker.resume_text or "").strip()),
+        "total_skills": len(strong_skills),
+        "fields": [
+            {
+                "domain": row["domain"],
+                "readiness_pct": row["readiness_pct"],
+                "probability": row["probability"],
+                "matched_skills": row["matched_skills"],
+                "missing_skills": row["missing_skills"],
+                "jobs_in_field": row["jobs_in_field"],
+                "cert_skills_count": row["cert_skills_count"],
+            }
+            for row in fields_sorted
+        ],
+        "strong_skills": strong_skills[:14],
     }

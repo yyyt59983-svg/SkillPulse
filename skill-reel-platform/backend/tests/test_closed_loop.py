@@ -687,3 +687,65 @@ def test_showcase_log_and_profile_update(client):
     assert profile.status_code == 200
     assert profile.json()["interests"] == ["Data Analysis", "AI/ML"]
     assert profile.json()["seeker_profile"]["showcase"][0]["title"] == "Campus Insights Hub demo"
+
+
+def test_resume_field_readiness_and_profile_skill_ai_summary(client):
+    seeker = login(client, "aarav@skillpulse.dev")
+    provider = login(client, "recruiter@technova.dev")
+
+    rank_before = client.get("/api/ai/domain-ranker", headers=seeker)
+    assert rank_before.status_code == 200
+    data_before = rank_before.json()
+    assert len(data_before["ranking"]) == 5
+    for row in data_before["ranking"]:
+        assert 0.0 <= row["readiness_pct"] <= 100.0
+        assert isinstance(row["matched_skills"], list)
+        assert isinstance(row["missing_skills"], list)
+    cyber_before = next(r["readiness_pct"] for r in data_before["ranking"] if r["domain"] == "Cybersecurity")
+
+    resume_res = client.post(
+        "/api/ai/resume",
+        headers=seeker,
+        files={
+            "file": (
+                "cyber_resume.txt",
+                b"Network Security, SIEM, Incident Response, Linux, Python, Vulnerability Scanning.",
+                "text/plain",
+            )
+        },
+    )
+    assert resume_res.status_code == 200, resume_res.text
+    resume_payload = resume_res.json()
+    assert "domain_ranker" in resume_payload
+    cyber_after = next(
+        r["readiness_pct"] for r in resume_payload["domain_ranker"]["ranking"] if r["domain"] == "Cybersecurity"
+    )
+    assert cyber_after > cyber_before
+
+    cert_post = client.post(
+        "/api/certifications",
+        headers=seeker,
+        data={
+            "title": "Infosys Springboard Cyber Security Post",
+            "issuer": "Infosys Springboard",
+            "mapped_skills": "Network Security, SIEM, Python",
+            "declaration_type": "upload",
+        },
+        files={"file": ("infosys.png", b"\x89PNG\r\n\x1a\nfake-cert-image-data", "image/png")},
+    )
+    assert cert_post.status_code == 201, cert_post.text
+
+    me = client.get("/api/auth/me", headers=seeker).json()
+    summary = me["seeker_profile"]["skill_ai_summary"]
+    assert summary["certificates_count"] >= 1
+    assert summary["posts_analyzed"] >= 1
+    assert len(summary["fields"]) == 5
+    assert any(item["skill"] == "Network Security" and item["strength_pct"] >= 60 for item in summary["strong_skills"])
+
+    # Visiting company member also sees the seeker's overall AI strength summary
+    visitor_profile = client.get(f"/api/social/profiles/{me['id']}", headers=provider)
+    assert visitor_profile.status_code == 200, visitor_profile.text
+    visitor_summary = visitor_profile.json()["skill_ai_summary"]
+    assert visitor_summary["top_field"] == summary["top_field"]
+    assert visitor_summary["posts_analyzed"] == summary["posts_analyzed"]
+    assert len(visitor_summary["strong_skills"]) >= 1

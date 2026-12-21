@@ -15,6 +15,7 @@ import {
   RefreshCw,
   ScanLine,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   Video,
@@ -37,6 +38,7 @@ import { api, mediaUrl } from '../../lib/api';
 import { analyzeCertificateDraft, inferIssuerFromUrl, isValidHttpUrl, type CertificateAnalysis } from '../../lib/certAnalyzer';
 import { errorMessage } from '../../lib/errors';
 import { cx, formatDate, timeAgo } from '../../lib/format';
+import { extractSkills } from '../../lib/offline';
 import type { Certification, Meta, PublicVerification, ShowcaseItem } from '../../types';
 
 const FALLBACK_SKILLS = [
@@ -452,7 +454,7 @@ export default function CertHubPage() {
                     <ImageIcon className="h-6 w-6" />
                   </span>
                   <span className="text-sm font-bold text-ink">Tap to upload certificate photo or PDF</span>
-                  <span className="text-xs text-ink-soft">Device checks authenticity look & embedded QR before posting</span>
+                  <span className="text-xs text-ink-soft">Skill AI analyzes skills &amp; career track strength automatically across all your posts</span>
                 </button>
                 <div className="flex justify-center">
                   <button
@@ -466,86 +468,53 @@ export default function CertHubPage() {
               </div>
             )}
 
-            {(certAnalyzing || certAnalysis) && (
-              <div
-                className={cx(
-                  'rounded-2xl border p-3.5 text-xs',
-                  certAnalysis?.verdict === 'original'
-                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
-                    : certAnalysis?.verdict === 'suspicious'
-                      ? 'border-rose-200 bg-rose-50/80 text-rose-950'
-                      : 'border-amber-200 bg-amber-50/70 text-amber-950',
-                )}
-              >
-                {certAnalyzing ? (
-                  <div className="flex items-center gap-2 py-1">
-                    <Spinner label="Analyzing certificate look & scanning QR code on device…" />
-                  </div>
-                ) : certAnalysis ? (
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-bold">
-                        {certAnalysis.verdict === 'original' ? (
-                          <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                        ) : certAnalysis.verdict === 'suspicious' ? (
-                          <AlertTriangle className="h-4 w-4 text-rose-600" />
-                        ) : (
-                          <QrCode className="h-4 w-4 text-amber-700" />
-                        )}
-                        {certAnalysis.verdict === 'original'
-                          ? 'Looks Original · Auto-verifies on post'
-                          : certAnalysis.verdict === 'suspicious'
-                            ? 'Suspicious Look · Inspect before posting'
-                            : 'Authenticity Pre-Check'}
-                      </span>
-                      <span className="rounded-full bg-white/80 px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums text-ink shadow-sm">
-                        Look & Proof {certAnalysis.score}/100
-                      </span>
+            {(certAnalyzing || certAnalysis) && (() => {
+              const detectedSkills = Array.from(
+                new Set([
+                  ...certSkills,
+                  ...extractSkills(`${certTitle} ${certIssuer} ${certUrl}`),
+                ]),
+              );
+              return (
+                <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs text-indigo-950">
+                  {certAnalyzing ? (
+                    <div className="flex items-center gap-2 py-1">
+                      <Spinner label="Scanning certificate details & computing Skill AI boost…" />
                     </div>
-                    <p className="leading-relaxed opacity-90">{certAnalysis.summary}</p>
-                    <ul className="space-y-1.5 border-t border-black/10 pt-2">
-                      <li className="flex items-start gap-2">
-                        {certAnalysis.checks.visual.passed ? (
-                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                        ) : (
-                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
-                        )}
-                        <span><strong>Visual look:</strong> {certAnalysis.checks.visual.detail}</span>
-                      </li>
-                      <li className="flex items-start gap-2">
-                        {certAnalysis.checks.qr.passed ? (
-                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                        ) : (
-                          <QrCode className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-soft" />
-                        )}
-                        <span className="min-w-0 flex-1 break-all">
-                          <strong>QR scanner:</strong> {certAnalysis.checks.qr.detail}
+                  ) : certAnalysis ? (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-bold">
+                          <Sparkles className="h-4 w-4 text-indigo-600" />
+                          Skill AI Strength Preview · Ready to boost profile
                         </span>
-                      </li>
-                      <li className="flex items-start gap-2">
-                        {certAnalysis.checks.proof.passed ? (
-                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                        ) : (
-                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                        )}
-                        <span className="min-w-0 flex-1 break-all">
-                          <strong>Proof link / ID:</strong> {certAnalysis.checks.proof.detail}
+                        <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-extrabold text-indigo-800 shadow-sm">
+                          {detectedSkills.length > 0 ? `${detectedSkills.length} skill${detectedSkills.length === 1 ? '' : 's'} detected` : 'Updates Profile AI'}
                         </span>
-                      </li>
-                    </ul>
-                    {!certAnalysis.checks.qr.passed && (
-                      <button
-                        type="button"
-                        onClick={() => setQrModalCert('composer')}
-                        className="btn-secondary btn-sm bg-white"
-                      >
-                        <ScanLine className="h-3.5 w-3.5" /> Scan QR with camera or close-up crop
-                      </button>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            )}
+                      </div>
+                      <p className="leading-relaxed opacity-90">
+                        All uploaded certificate posts contribute directly to your overall strongest field &amp; skill percentage analysis shown at the end of your profile.
+                      </p>
+                      {detectedSkills.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {detectedSkills.map((skill) => (
+                            <span key={skill} className="rounded-full border border-indigo-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
+                              + {skill}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {certAnalysis.checks.qr.passed && (
+                        <p className="flex items-center gap-1.5 break-all text-[11px] text-emerald-700">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>QR / proof link captured cleanly.</span>
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })()}
 
             <div>
               <label htmlFor="post-cert-title" className="label">Title or caption</label>

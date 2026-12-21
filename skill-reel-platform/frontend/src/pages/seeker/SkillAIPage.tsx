@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Award,
   BadgeCheck,
+  BrainCircuit,
   Check,
   CheckCircle2,
   Clock,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { SkillAISummaryCard } from '../../components/SkillAISummaryCard';
 import {
   EmptyState,
   FitPill,
@@ -42,7 +44,7 @@ import type { Analysis, Application, DomainRanker, Job, Meta, RejectionLog, What
 const FALLBACK_TAGS = ['SQL', 'DSA', 'System Design', 'Cloud', 'Communication'];
 
 export default function SkillAIPage() {
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
   const resumeInputRef = useRef<HTMLInputElement | null>(null);
   const simSeq = useRef(0);
@@ -187,13 +189,24 @@ export default function SkillAIPage() {
     try {
       const result = await api.ai.uploadResume(file, targetJobId ?? undefined);
       if (result.analysis) setLatest(result.analysis);
+      if (result.domain_ranker) {
+        setRanker(result.domain_ranker);
+      } else {
+        try {
+          setRanker(await api.ai.domainRanker());
+        } catch {
+          /* ignore */
+        }
+      }
       await refreshUser();
       if (targetJobId) await refreshDerived(targetJobId);
       setSimSelected([]);
       setSimResult(null);
+      const bestField = result.domain_ranker?.top_readiness_domain;
+      const bestPct = result.domain_ranker?.top_readiness_pct;
       setBanner({
         tone: 'success',
-        text: `Parsed ${result.parsed_skills.length} skill${result.parsed_skills.length === 1 ? '' : 's'} from ${result.filename}${result.parsed_skills.length ? ` (${result.parsed_skills.slice(0, 5).join(', ')}${result.parsed_skills.length > 5 ? '…' : ''})` : ''}. Your profile vector and ${result.sync.new_analyses.length} snapshot${result.sync.new_analyses.length === 1 ? '' : 's'} were refreshed.`,
+        text: `Parsed ${result.parsed_skills.length} skill${result.parsed_skills.length === 1 ? '' : 's'} from ${result.filename}${bestField ? ` · Top field match: ${bestField} (${Math.round(bestPct ?? 0)}%)` : ''}. Profile AI & ${result.sync.new_analyses.length} job snapshot${result.sync.new_analyses.length === 1 ? '' : 's'} updated.`,
       });
     } catch (err) {
       setBanner({ tone: 'error', text: errorMessage(err, 'Could not parse that resume. Upload a PDF, DOCX, TXT or MD file.') });
@@ -297,6 +310,110 @@ export default function SkillAIPage() {
 
       {pageError && <Notice tone="error" onClose={() => setPageError('')}>{pageError}</Notice>}
       {banner && <Notice tone={banner.tone} onClose={() => setBanner(null)}>{banner.text}</Notice>}
+
+      {/* Intelligent Resume-to-Field Skill Gap & Readiness Percentage Graph */}
+      {ranker && (() => {
+        const sortedFields = [...ranker.ranking].sort(
+          (a, b) => (b.readiness_pct ?? b.probability) - (a.readiness_pct ?? a.probability),
+        );
+        const topField = sortedFields[0];
+        const aiSummary = user?.seeker_profile?.skill_ai_summary;
+        const resumeActive = Boolean(user?.seeker_profile?.resume_url || aiSummary?.resume_analyzed);
+        return (
+          <div className="space-y-5">
+            <section className="card card-pad space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm">
+                    <BrainCircuit className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="label !mb-0.5">Resume &amp; Profile Skill Gap Analyzer</p>
+                    <h2 className="font-display text-lg font-extrabold leading-snug text-ink sm:text-xl">
+                      Field-by-field job readiness graph (%)
+                    </h2>
+                    <p className="mt-0.5 text-xs text-ink-soft">
+                      {resumeActive
+                        ? 'Calculated from your scanned resume, uploaded certificates, showcase reels, and live field roles to help you pick your best career track.'
+                        : 'Upload your resume above to extract deeper skills. Currently showing readiness from your profile, certificates, and Interest Matrix.'}
+                    </p>
+                  </div>
+                </div>
+                {topField && (
+                  <div className="rounded-2xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-right">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Recommended track</p>
+                    <p className="font-display text-sm font-extrabold text-indigo-950">
+                      {topField.domain} · {Math.round(topField.readiness_pct ?? topField.probability)}%
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Brief Visual Percentage Bar Graph */}
+              <div className="grid gap-3 md:grid-cols-2">
+                {sortedFields.map((row, idx) => {
+                  const pct = Math.max(0, Math.min(100, Math.round(row.readiness_pct ?? row.probability)));
+                  const matched = row.matched_skills ?? row.evidence_skills;
+                  const missing = row.missing_skills ?? [];
+                  const style = domainStyle(row.domain);
+                  return (
+                    <div
+                      key={row.domain}
+                      className={cx(
+                        'rounded-2xl border p-3.5 transition',
+                        idx === 0 ? 'border-indigo-200 bg-indigo-50/30 shadow-sm' : 'border-slate-200 bg-white',
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className={cx('h-2.5 w-2.5 shrink-0 rounded-full', style.dot)} />
+                          <span className="truncate font-display text-sm font-bold text-ink">{row.domain}</span>
+                          {idx === 0 && pct > 0 && (
+                            <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                              Top Pick
+                            </span>
+                          )}
+                        </div>
+                        <span className="shrink-0 font-display text-lg font-extrabold tabular-nums text-ink">
+                          {pct}%
+                        </span>
+                      </div>
+                      <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className={cx('h-full rounded-full transition-all duration-700', style.bar)}
+                          style={{ width: `${Math.max(3, pct)}%` }}
+                        />
+                      </div>
+                      <div className="mt-2 space-y-1 text-[11px]">
+                        <p className="text-ink-soft">
+                          <strong className="text-ink">Matched ({matched.length}):</strong>{' '}
+                          {matched.length > 0 ? matched.slice(0, 5).join(', ') : 'None yet'}
+                        </p>
+                        {missing.length > 0 && (
+                          <p className="text-ink-soft">
+                            <strong className="text-rose-700">Skill gap:</strong>{' '}
+                            {missing.slice(0, 4).join(', ')}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {aiSummary && (
+              <SkillAISummaryCard
+                summary={aiSummary}
+                viewerRole="self"
+                title="Strongest Skills Across Resume, Certificates & Reels"
+                subtitle="Companies & visitors also see this strength breakdown at the bottom of your profile."
+                compact
+              />
+            )}
+          </div>
+        );
+      })()}
 
       {jobs.length === 0 ? (
         <EmptyState icon={Target} title="No open roles to analyze yet" text="Once a provider posts an open role, it appears here as a target for your explainable fit scan." />

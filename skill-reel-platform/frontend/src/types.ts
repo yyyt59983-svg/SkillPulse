@@ -32,6 +32,36 @@ export interface ShowcaseItem {
   created_at: string;
 }
 
+export interface SkillAIStrengthField {
+  domain: string;
+  readiness_pct: number;
+  probability: number;
+  matched_skills: string[];
+  missing_skills: string[];
+  jobs_in_field: number;
+  cert_skills_count: number;
+}
+
+export interface SkillAIStrengthSkill {
+  skill: string;
+  domain: string;
+  strength_pct: number;
+  sources: string[];
+  verified: boolean;
+}
+
+export interface SkillAISummary {
+  top_field: string | null;
+  top_field_pct: number;
+  posts_analyzed: number;
+  certificates_count: number;
+  showcase_count: number;
+  resume_analyzed: boolean;
+  total_skills: number;
+  fields: SkillAIStrengthField[];
+  strong_skills: SkillAIStrengthSkill[];
+}
+
 export interface SeekerProfile {
   college: string;
   degree: string;
@@ -46,6 +76,7 @@ export interface SeekerProfile {
   profile_vector_dims: number;
   certificates: Certification[];
   showcase: ShowcaseItem[];
+  skill_ai_summary?: SkillAISummary;
 }
 
 export interface ProviderProfile {
@@ -420,11 +451,17 @@ export interface RejectionLog {
 export interface DomainRankRow {
   domain: string;
   probability: number;
+  readiness_pct?: number;
   raw_score: number;
   skill_signal: number;
   interest_signal: number;
   semantic_signal: number;
   evidence_skills: string[];
+  matched_skills?: string[];
+  missing_skills?: string[];
+  jobs_in_field?: number;
+  cert_skills_count?: number;
+  benchmark_target_count?: number;
   domain_skills: string[];
 }
 
@@ -434,6 +471,8 @@ export interface DomainRanker {
   acquired_skills: string[];
   ranking: DomainRankRow[];
   top_domain: string | null;
+  top_readiness_domain?: string | null;
+  top_readiness_pct?: number;
   method: string;
 }
 
@@ -538,6 +577,7 @@ export interface ProfileCard {
   profile_strength?: ProfileStrength;
   showcase_count?: number;
   showcase?: ShowcaseItem[];
+  skill_ai_summary?: SkillAISummary;
   certificates?: ProfileCertificate[];
 }
 
