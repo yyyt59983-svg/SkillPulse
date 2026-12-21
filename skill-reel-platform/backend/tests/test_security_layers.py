@@ -53,7 +53,7 @@ def _register_gmail(client: TestClient, email: str, password: str = "SecurePass@
             "phone": phone,
             "password": password,
             "email_code": codes["dev_email_code"],
-            "phone_code": codes["dev_phone_code"],
+            "phone_code": "",
             "interests": ["Cybersecurity"],
             "college": "National Tech",
             "degree": "B.Tech CSE",
@@ -238,7 +238,7 @@ def test_sliding_window_rate_limiter_blocks_bursts():
 
 
 def test_forgot_password_dual_otp_and_gmail_demo_account(client: TestClient):
-    # Seeded Gmail demo account can sign in and reset password via dual Email + Phone OTP.
+    # Seeded Gmail demo account can sign in and reset password via single Gmail Email OTP.
     demo_login = client.post("/api/auth/login", json={"email": "riyaverma.demo@gmail.com", "password": "Demo@2026"})
     assert demo_login.status_code == 200, demo_login.text
     old_headers = {"Authorization": f"Bearer {demo_login.json()['access_token']}"}
@@ -247,28 +247,28 @@ def test_forgot_password_dual_otp_and_gmail_demo_account(client: TestClient):
     assert fp_otp.status_code == 200, fp_otp.text
     codes = fp_otp.json()
     assert len(codes["dev_email_code"]) == 6
-    assert len(codes["dev_phone_code"]) == 6
-    assert codes["dev_email_code"] != codes["dev_phone_code"]
+    assert codes["dev_phone_code"] is None
+    assert codes["verification_mode"] == "email_only"
 
-    # Wrong mobile code fails reset.
+    # Wrong email code fails reset.
     bad_reset = client.post(
         "/api/auth/forgot-password/reset",
         json={
             "identifier": "riyaverma.demo@gmail.com",
-            "email_code": codes["dev_email_code"],
-            "phone_code": "000000" if codes["dev_phone_code"] != "000000" else "111111",
+            "email_code": "000000" if codes["dev_email_code"] != "000000" else "111111",
+            "phone_code": "",
             "new_password": "ResetPass@2026",
         },
     )
     assert bad_reset.status_code == 400
 
-    # Valid dual codes reset password, rotate sessions, and allow login with the new password.
+    # Valid email code resets password, rotates sessions, and allows login with the new password.
     reset_ok = client.post(
         "/api/auth/forgot-password/reset",
         json={
             "identifier": "riyaverma.demo@gmail.com",
             "email_code": codes["dev_email_code"],
-            "phone_code": codes["dev_phone_code"],
+            "phone_code": "",
             "new_password": "ResetPass@2026",
         },
     )
@@ -319,7 +319,7 @@ def test_real_time_otp_mode_blocks_dev_code_when_unconfigured(client: TestClient
         },
     )
     assert strict_res.status_code == 502
-    assert "real-time otp delivery failed" in strict_res.json()["detail"].lower()
+    assert "otp delivery failed" in strict_res.json()["detail"].lower()
 
 
 def test_fast2sms_and_gmail_smtp_dispatch_for_any_user_phone(client: TestClient, monkeypatch):
@@ -356,11 +356,10 @@ def test_fast2sms_and_gmail_smtp_dispatch_for_any_user_phone(client: TestClient,
     )
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["channels"] == {"email": True, "sms": True}
+    assert body["channels"] == {"email": True, "sms": False}
     assert body["dev_email_code"] is None
     assert body["dev_phone_code"] is None
     assert sent["email"] == ["any.other.user@gmail.com"]
-    assert sent["sms"][0][0] == "+919845012345"
 
 
 def test_email_only_and_authenticator_totp_without_sms_provider(client: TestClient, monkeypatch):
@@ -596,52 +595,49 @@ def test_firebase_phone_and_google_verification_flow(client: TestClient, monkeyp
     otp_req = client.post("/api/auth/register/otp", json=reg_payload)
     assert otp_req.status_code == 200, otp_req.text
     otp_body = otp_req.json()
-    assert otp_body["verification_mode"] == "firebase_phone"
-    assert otp_body["firebase_phone"] is True
+    assert otp_body["verification_mode"] == "email_only"
+    assert otp_body["firebase_phone"] is False
     assert otp_body["email_via_firebase"] is True
 
-    wrong_phone_tok = make_fb_token(phone="+919999900000")
+    wrong_email_tok = make_fb_token(email="other.person@gmail.com", verified=True)
     email_tok = make_fb_token(email="firebase.user@gmail.com", verified=True)
     bad_reg = client.post(
         "/api/auth/register",
-        json={**reg_payload, "firebase_phone_id_token": wrong_phone_tok, "firebase_email_id_token": email_tok},
+        json={**reg_payload, "firebase_email_id_token": wrong_email_tok},
     )
     assert bad_reg.status_code == 400
 
-    good_phone_tok = make_fb_token(phone="+919123456789")
     good_reg = client.post(
         "/api/auth/register",
-        json={**reg_payload, "firebase_phone_id_token": good_phone_tok, "firebase_email_id_token": email_tok},
+        json={**reg_payload, "firebase_email_id_token": email_tok},
     )
     assert good_reg.status_code == 201, good_reg.text
     assert good_reg.json()["user"]["email"] == "firebase.user@gmail.com"
 
-    # Login via OTP + Firebase Phone token + Google token
+    # Login via single Email OTP + Firebase Google token
     login_req = client.post("/api/auth/otp/request", json={"identifier": "+919123456789"})
     assert login_req.status_code == 200, login_req.text
-    assert login_req.json()["verification_mode"] == "firebase_phone"
+    assert login_req.json()["verification_mode"] == "email_only"
 
     login_verify = client.post(
         "/api/auth/otp/verify",
         json={
             "identifier": "+919123456789",
-            "firebase_phone_id_token": good_phone_tok,
             "firebase_email_id_token": email_tok,
         },
     )
     assert login_verify.status_code == 200, login_verify.text
     assert "access_token" in login_verify.json()
 
-    # Forgot password via Firebase tokens
+    # Forgot password via Firebase email token
     fp_req = client.post("/api/auth/forgot-password/otp", json={"identifier": "firebase.user@gmail.com"})
     assert fp_req.status_code == 200, fp_req.text
-    assert fp_req.json()["verification_mode"] == "firebase_phone"
+    assert fp_req.json()["verification_mode"] == "email_only"
 
     fp_reset = client.post(
         "/api/auth/forgot-password/reset",
         json={
             "identifier": "firebase.user@gmail.com",
-            "firebase_phone_id_token": good_phone_tok,
             "firebase_email_id_token": email_tok,
             "new_password": "FirebaseNew@2026",
         },

@@ -1151,9 +1151,9 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     if (phoneCode === emailCode) phoneCode = String((Number(emailCode) + 137) % 1_000_000).padStart(6, '0');
     offlineOtps.set(key, { emailCode, phoneCode, createdAt: now, expiresAt: now + 10 * 60_000, consumed: false });
     return {
-      sent: true, dual_channel: true, channels: { email: false, sms: false },
+      sent: true, dual_channel: false, verification_mode: 'email_only', channels: { email: false, sms: false },
       masked_email: offlineMaskEmail(email), masked_phone: offlineMaskPhone(phone),
-      expires_in: 600, resend_after: 30, dev_email_code: emailCode, dev_phone_code: phoneCode,
+      expires_in: 600, resend_after: 30, dev_email_code: emailCode, dev_phone_code: null,
       providers_configured: { email: false, sms: false }, delivery_errors: [],
     };
   }
@@ -1171,8 +1171,8 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     const entry = offlineOtps.get(key);
     if (!entry || entry.consumed) throw new ApiError(400, 'Request new email and phone verification codes first.');
     if (Date.now() > entry.expiresAt) { entry.consumed = true; throw new ApiError(400, 'Verification codes expired.'); }
-    if (entry.emailCode !== String(data.email_code ?? '').replace(/\D/g, '') || entry.phoneCode !== String(data.phone_code ?? '').replace(/\D/g, '')) {
-      throw new ApiError(400, 'Incorrect email or mobile verification code.');
+    if (entry.emailCode !== String(data.email_code ?? '').replace(/\D/g, '')) {
+      throw new ApiError(400, 'Incorrect email verification code.');
     }
     entry.consumed = true;
     const newUser = makeUser({
@@ -1215,14 +1215,15 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     const phone = offlineNormalizePhone(target.phone);
     return {
       sent: true,
-      dual_channel: true,
+      dual_channel: false,
+      verification_mode: 'email_only',
       channels: { email: false, sms: false },
       masked_email: offlineMaskEmail(target.email),
       masked_phone: offlineMaskPhone(phone),
       expires_in: 600,
       resend_after: 30,
       dev_email_code: emailCode,
-      dev_phone_code: phoneCode,
+      dev_phone_code: null,
       providers_configured: { email: false, sms: false },
       delivery_errors: [],
     };
@@ -1232,13 +1233,13 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     const target = offlineFindUser(db, String(data.identifier ?? '').trim());
     if (!target) throw new ApiError(400, 'Invalid or expired codes.');
     const entry = offlineOtps.get(`login:${target.id}`);
-    if (!entry || entry.consumed) throw new ApiError(400, 'Request new email and phone codes to sign in.');
+    if (!entry || entry.consumed) throw new ApiError(400, 'Request a new email verification code to sign in.');
     if (Date.now() > entry.expiresAt) {
       entry.consumed = true;
-      throw new ApiError(400, 'These codes have expired. Request new codes.');
+      throw new ApiError(400, 'This code has expired. Request a new code.');
     }
-    if (entry.emailCode !== String(data.email_code ?? '').replace(/\D/g, '') || entry.phoneCode !== String(data.phone_code ?? '').replace(/\D/g, '')) {
-      throw new ApiError(400, 'Incorrect email or mobile verification code.');
+    if (entry.emailCode !== String(data.email_code ?? '').replace(/\D/g, '')) {
+      throw new ApiError(400, 'Incorrect email verification code.');
     }
     entry.consumed = true;
     return { access_token: `offline:${target.id}`, token_type: 'bearer', user: publicUser(target) };
@@ -1259,9 +1260,9 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     offlineOtps.set(key, { emailCode, phoneCode, createdAt: now, expiresAt: now + 10 * 60_000, consumed: false });
     const phone = offlineNormalizePhone(target.phone);
     return {
-      sent: true, dual_channel: true, channels: { email: false, sms: false },
+      sent: true, dual_channel: false, verification_mode: 'email_only', channels: { email: false, sms: false },
       masked_email: offlineMaskEmail(target.email), masked_phone: offlineMaskPhone(phone),
-      expires_in: 600, resend_after: 30, dev_email_code: emailCode, dev_phone_code: phoneCode,
+      expires_in: 600, resend_after: 30, dev_email_code: emailCode, dev_phone_code: null,
       providers_configured: { email: false, sms: false }, delivery_errors: [],
     };
   }
@@ -1272,10 +1273,10 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     const pwCheck = checkPasswordStrength(String(data.new_password ?? ''), target.email);
     if (!pwCheck.valid) throw new ApiError(422, pwCheck.error);
     const entry = offlineOtps.get(`fp:${target.id}`);
-    if (!entry || entry.consumed) throw new ApiError(400, 'Request new email and phone reset codes first.');
-    if (Date.now() > entry.expiresAt) { entry.consumed = true; throw new ApiError(400, 'Reset codes expired.'); }
-    if (entry.emailCode !== String(data.email_code ?? '').replace(/\D/g, '') || entry.phoneCode !== String(data.phone_code ?? '').replace(/\D/g, '')) {
-      throw new ApiError(400, 'Incorrect email or mobile reset code.');
+    if (!entry || entry.consumed) throw new ApiError(400, 'Request a new email reset code first.');
+    if (Date.now() > entry.expiresAt) { entry.consumed = true; throw new ApiError(400, 'Reset code expired.'); }
+    if (entry.emailCode !== String(data.email_code ?? '').replace(/\D/g, '')) {
+      throw new ApiError(400, 'Incorrect email reset code.');
     }
     entry.consumed = true;
     target.password = String(data.new_password);

@@ -96,7 +96,7 @@ function DualOtpPanel({
   firebaseEmailToken?: string;
   onFirebaseEmailToken?: (value: string) => void;
 }) {
-  const mode = result.verification_mode ?? 'dual_sms';
+  const mode = result.verification_mode ?? 'email_only';
   const isFirebasePhone = mode === 'firebase_phone';
   const needsSecondCode = mode !== 'email_only';
   const secondLabel =
@@ -520,7 +520,9 @@ export default function AuthPage() {
       if (isFbPhone && otpFbConf && firebaseConfig) {
         firebasePhoneIdToken = await confirmFirebasePhoneOtp(firebaseConfig, otpFbConf, pCode);
       }
-      await verifyOtp(otpIdentifier.trim(), eCode, pCode, {
+      const needsSecond = Boolean(otpResult.verification_mode && otpResult.verification_mode !== 'email_only');
+      await verifyOtp(otpIdentifier.trim(), eCode, needsSecond ? pCode : '', {
+        otp_token: otpResult.otp_token,
         firebase_phone_id_token: firebasePhoneIdToken,
         firebase_email_id_token: otpFbEmailToken,
       });
@@ -570,8 +572,9 @@ export default function AuthPage() {
       await resetForgotPassword({
         identifier: otpIdentifier.trim(),
         email_code: eCode,
-        phone_code: pCode,
+        phone_code: otpResult.verification_mode && otpResult.verification_mode !== 'email_only' ? pCode : '',
         new_password: forgotPasswordNew,
+        otp_token: otpResult.otp_token,
         firebase_phone_id_token: firebasePhoneIdToken,
         firebase_email_id_token: otpFbEmailToken,
       });
@@ -632,10 +635,10 @@ export default function AuthPage() {
     const eCode = regEmailCode.replace(/\D/g, '');
     const pCode = regPhoneCode.replace(/\D/g, '');
     const isFbPhone = regOtpResult?.verification_mode === 'firebase_phone';
-    const needsSecond = regOtpResult?.verification_mode !== 'email_only';
+    const needsSecond = Boolean(regOtpResult?.verification_mode && regOtpResult.verification_mode !== 'email_only');
     const emailOk = eCode.length >= 4 || Boolean(regFbEmailToken);
     if (!emailOk || (needsSecond && pCode.length < 4)) {
-      return setError(needsSecond ? 'Complete both email and mobile verification to activate your account.' : 'Enter the 6-digit Email OTP.');
+      return setError(needsSecond ? 'Complete both email and mobile verification to activate your account.' : 'Enter the 6-digit Email OTP sent to your Gmail.');
     }
     if (isFbPhone && !regFbConf) {
       return setError('Wait for or click Send SMS OTP, then enter the 6-digit SMS code sent to your phone.');
@@ -654,7 +657,8 @@ export default function AuthPage() {
         password: form.password,
         phone: form.phone.trim(),
         email_code: eCode,
-        phone_code: pCode,
+        phone_code: needsSecond ? pCode : '',
+        ...(regOtpResult?.otp_token ? { otp_token: regOtpResult.otp_token } : {}),
         ...(firebasePhoneIdToken ? { firebase_phone_id_token: firebasePhoneIdToken } : {}),
         ...(regFbEmailToken ? { firebase_email_id_token: regFbEmailToken } : {}),
         headline: form.headline.trim(),
@@ -749,7 +753,7 @@ export default function AuthPage() {
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-ink-soft">
               {panel === 'signin'
-                ? 'Sign in with your password, or get a one-time code on your email and mobile.'
+                ? 'Sign in with your password, or get a 6-digit OTP code in your Gmail inbox.'
                 : step === 1
                   ? 'Choose how you will use SkillPulse. The same login flow swaps the portal for your role.'
                   : role === 'job_seeker'
@@ -804,7 +808,7 @@ export default function AuthPage() {
                   aria-pressed={signinMethod === 'otp'}
                   className={cx('inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition', signinMethod === 'otp' ? 'bg-white text-ink shadow-sm' : 'text-ink-soft hover:text-ink')}
                 >
-                  <Smartphone className="h-3.5 w-3.5" /> Email & mobile OTP
+                  <Smartphone className="h-3.5 w-3.5" /> Email OTP
                 </button>
               </div>
 
@@ -942,7 +946,7 @@ export default function AuthPage() {
                       className="input"
                     />
                     <p className="mt-1.5 text-[11px] leading-relaxed text-ink-soft">
-                      We verify your account with a live Gmail OTP (and Authenticator App 2FA or SMS when enabled).
+                      We send a 6-digit verification code directly to your saved Gmail inbox.
                     </p>
                   </div>
 
@@ -1006,7 +1010,7 @@ export default function AuthPage() {
               ) : (
                 <form onSubmit={(event) => void submitForgotPassword(event)} className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-bold text-ink">Forgot password · Dual OTP reset</p>
+                    <p className="text-xs font-bold text-ink">Forgot password · Email OTP reset</p>
                     <button type="button" onClick={() => switchSigninMethod('password')} className="text-xs font-semibold text-ink-soft hover:text-ink">
                       Back to login
                     </button>
@@ -1115,7 +1119,7 @@ export default function AuthPage() {
                 {[1, 2, 3].map((item) => (
                   <div key={item} className="flex flex-1 items-center gap-1.5">
                     <span className={cx('inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold', step >= item ? 'bg-ink text-white' : 'bg-ink/[0.07] text-ink-soft')}>{item}</span>
-                    <span className={cx('truncate text-[10px] font-bold uppercase tracking-wider', step >= item ? 'text-ink' : 'text-ink-soft/50')}>{item === 1 ? 'Account' : item === 2 ? 'Profile' : 'Dual OTP'}</span>
+                    <span className={cx('truncate text-[10px] font-bold uppercase tracking-wider', step >= item ? 'text-ink' : 'text-ink-soft/50')}>{item === 1 ? 'Account' : item === 2 ? 'Profile' : 'Email OTP'}</span>
                     {item < 3 && <span className={cx('h-px flex-1', step > item ? 'bg-ink/30' : 'bg-ink/10')} />}
                   </div>
                 ))}
@@ -1291,9 +1295,7 @@ export default function AuthPage() {
               ) : (
                 <>
                   <p className="text-xs leading-relaxed text-ink-soft">
-                    {regOtpResult?.verification_mode === 'email_only'
-                      ? 'Enter the 6-digit verification code sent to your Gmail inbox to activate your account.'
-                      : 'Enter both 6-digit verification codes to activate your account.'}
+                    Enter the 6-digit verification code sent to your Gmail inbox to activate your account.
                   </p>
                   {regOtpResult && (
                     <DualOtpPanel

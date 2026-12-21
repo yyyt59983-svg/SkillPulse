@@ -347,7 +347,7 @@ def test_analysis_ranker_and_cold_start(client):
             "phone": "+91 98111 22334",
             "password": "StrongPass@123",
             "email_code": reg_otp.json()["dev_email_code"],
-            "phone_code": reg_otp.json()["dev_phone_code"],
+            "phone_code": "",
             "headline": "Aspiring security analyst",
             "bio": "Looking for a first SOC role.",
             "interests": ["Cybersecurity"],

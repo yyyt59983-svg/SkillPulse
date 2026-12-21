@@ -94,6 +94,7 @@ export interface OtpRequestResult {
   firebase_phone?: boolean;
   email_via_firebase?: boolean;
   terminal_fallback?: boolean;
+  otp_token?: string;
   channels: { email: boolean; sms: boolean };
   masked_email: string;
   masked_phone: string;
@@ -121,7 +122,8 @@ export interface RegisterPayload {
   password: string;
   phone: string;
   email_code: string;
-  phone_code: string;
+  phone_code?: string;
+  otp_token?: string;
   firebase_phone_id_token?: string;
   firebase_email_id_token?: string;
   avatar_url?: string;

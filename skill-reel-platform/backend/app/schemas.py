@@ -22,6 +22,7 @@ class RegisterRequest(BaseModel):
     phone: str = Field(min_length=7, max_length=40)
     email_code: str = Field(default="", max_length=10)
     phone_code: str = Field(default="", max_length=10)
+    otp_token: str = Field(default="", max_length=2000)
     firebase_phone_id_token: str = Field(default="", max_length=8000)
     firebase_email_id_token: str = Field(default="", max_length=8000)
     avatar_url: str = Field(default="", max_length=2000)
@@ -61,6 +62,7 @@ class OtpVerifyRequest(BaseModel):
     identifier: str = Field(min_length=3, max_length=255)
     email_code: str = Field(default="", max_length=10)
     phone_code: str = Field(default="", max_length=10)
+    otp_token: str = Field(default="", max_length=2000)
     firebase_phone_id_token: str = Field(default="", max_length=8000)
     firebase_email_id_token: str = Field(default="", max_length=8000)
 
@@ -73,6 +75,7 @@ class ForgotPasswordResetRequest(BaseModel):
     identifier: str = Field(min_length=3, max_length=255)
     email_code: str = Field(default="", max_length=10)
     phone_code: str = Field(default="", max_length=10)
+    otp_token: str = Field(default="", max_length=2000)
     firebase_phone_id_token: str = Field(default="", max_length=8000)
     firebase_email_id_token: str = Field(default="", max_length=8000)
     new_password: str = Field(min_length=8, max_length=128)

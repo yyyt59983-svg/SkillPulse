@@ -32,7 +32,7 @@ interface AuthContextValue {
     identifier: string,
     emailCode: string,
     phoneCode: string,
-    tokens?: { firebase_phone_id_token?: string; firebase_email_id_token?: string },
+    tokens?: { otp_token?: string; firebase_phone_id_token?: string; firebase_email_id_token?: string },
   ) => Promise<User>;
   register: (payload: RegisterPayload) => Promise<User>;
   resetForgotPassword: (payload: {
@@ -40,6 +40,7 @@ interface AuthContextValue {
     email_code: string;
     phone_code: string;
     new_password: string;
+    otp_token?: string;
     firebase_phone_id_token?: string;
     firebase_email_id_token?: string;
   }) => Promise<User>;
@@ -113,7 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       identifier: string,
       emailCode: string,
       phoneCode: string,
-      tokens?: { firebase_phone_id_token?: string; firebase_email_id_token?: string },
+      tokens?: { otp_token?: string; firebase_phone_id_token?: string; firebase_email_id_token?: string },
     ) => adopt(await api.auth.verifyOtp(identifier, emailCode, phoneCode, tokens)),
     [adopt],
   );
@@ -126,6 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email_code: string;
       phone_code: string;
       new_password: string;
+      otp_token?: string;
       firebase_phone_id_token?: string;
       firebase_email_id_token?: string;
     }) => adopt(await api.auth.resetForgotPassword(payload)),

@@ -23,6 +23,7 @@ from ..security import (
     LOCKOUT_MINUTES,
     MAX_FAILED_LOGINS,
     as_utc,
+    create_otp_token,
     email_in_use,
     hash_password,
     issue_session_token,
@@ -32,6 +33,7 @@ from ..security import (
     revoke_user_sessions,
     validate_gmail,
     validate_strong_password,
+    verify_otp_token,
     verify_password,
 )
 from ..serializers import user_out
@@ -85,62 +87,34 @@ async def _send_dual_otp_exchange(
     metadata: dict | None = None,
     totp_enabled: bool = False,
 ) -> dict:
+    """Issue a single 6-digit Email OTP and deliver it directly to the user's Gmail inbox."""
     phone = normalize_phone(raw_phone) if raw_phone.strip() else ""
-    if not phone:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="A saved mobile number is required for verification.",
-        )
-    has_sms = sms_configured()
     has_email = email_configured()
     has_firebase = settings.firebase_enabled
-    if has_sms:
-        verification_mode = "dual_sms"
-    elif has_firebase and not settings.otp_dev_mode:
-        verification_mode = "firebase_phone"
-    elif totp_enabled:
-        verification_mode = "email_plus_totp"
-    elif has_email and not settings.otp_dev_mode:
-        verification_mode = "email_only"
-    else:
-        verification_mode = "dual_sms"
-
+    verification_mode = "email_plus_totp" if totp_enabled else "email_only"
     merged_meta = {"verification_mode": verification_mode, **(metadata or {})}
-    if verification_mode == "dual_sms":
-        email_code, phone_code = otp_store.issue_dual(subject_key, purpose, metadata=merged_meta)
-        delivery = await deliver_dual_otp(
-            email,
-            phone,
-            email_code,
-            phone_code,
-            settings.otp_expire_minutes,
-            purpose_label=purpose_label,
-        )
-        delivered_ok = delivery["email"] and delivery["sms"]
-    else:
-        email_code = otp_store.issue(subject_key, purpose, metadata=merged_meta)
-        phone_code = ""
-        delivery = await deliver_dual_otp(
-            email,
-            "",
-            email_code,
-            "",
-            settings.otp_expire_minutes,
-            purpose_label=purpose_label,
-        )
-        delivered_ok = delivery["email"]
 
-    # When Firebase Phone Auth handles real SMS + Google Gmail popup can verify email,
-    # only fail closed if no external delivery OR Firebase email fallback is available.
+    email_code = otp_store.issue(subject_key, purpose, metadata=merged_meta)
+    otp_token = create_otp_token(subject_key, purpose, email_code, metadata=merged_meta)
+    delivery = await deliver_dual_otp(
+        email,
+        "",
+        email_code,
+        "",
+        settings.otp_expire_minutes,
+        purpose_label=purpose_label,
+    )
+    delivered_ok = delivery["email"]
+
     email_via_firebase = has_firebase and not delivery["email"]
     dev_mode = settings.otp_dev_mode and not delivered_ok
     if not delivered_ok and not settings.otp_dev_mode:
         if settings.otp_require_external and not email_via_firebase:
             otp_store.discard(subject_key, purpose)
-            reason = " ".join(delivery["errors"]) if delivery["errors"] else "Email and SMS providers are not configured."
+            reason = " ".join(delivery["errors"]) if delivery["errors"] else "Gmail SMTP email delivery is not configured."
             raise HTTPException(
                 status_code=502,
-                detail=f"Real-time OTP delivery failed: {reason}",
+                detail=f"Real-time Gmail OTP delivery failed: {reason}",
             )
         if not settings.otp_require_external:
             log_terminal_otps(
@@ -148,25 +122,26 @@ async def _send_dual_otp_exchange(
                 email,
                 email_code,
                 delivery["email"],
-                phone if verification_mode == "dual_sms" else "",
-                phone_code,
-                delivery["sms"],
+                "",
+                "",
+                True,
             )
     return {
         "sent": True,
-        "dual_channel": verification_mode != "email_only",
+        "dual_channel": False,
         "verification_mode": verification_mode,
-        "firebase_phone": verification_mode == "firebase_phone",
+        "firebase_phone": False,
         "email_via_firebase": email_via_firebase,
-        "channels": {"email": delivery["email"], "sms": delivery["sms"] or verification_mode == "firebase_phone"},
+        "otp_token": otp_token,
+        "channels": {"email": delivery["email"], "sms": False},
         "terminal_fallback": not delivered_ok and not dev_mode and not email_via_firebase,
         "masked_email": mask_email(email),
         "masked_phone": mask_phone(phone),
         "expires_in": settings.otp_expire_minutes * 60,
         "resend_after": settings.otp_resend_seconds,
         "dev_email_code": email_code if (dev_mode and not delivery["email"]) else None,
-        "dev_phone_code": phone_code if (verification_mode == "dual_sms" and dev_mode and not delivery["sms"]) else None,
-        "providers_configured": {"email": has_email, "sms": has_sms},
+        "dev_phone_code": None,
+        "providers_configured": {"email": has_email, "sms": False},
         "delivery_errors": [] if email_via_firebase else delivery["errors"],
     }
 
@@ -181,6 +156,7 @@ def _verify_auth_exchange(
     firebase_phone_id_token: str = "",
     firebase_email_id_token: str = "",
     totp_secret: str = "",
+    otp_token: str = "",
 ) -> dict:
     email_preverified = False
     phone_preverified = False
@@ -197,15 +173,26 @@ def _verify_auth_exchange(
             expected_phone=phone,
         )
         phone_preverified = True
-    return otp_store.verify_exchange(
-        subject_key,
-        purpose,
-        email_code,
-        phone_code,
-        totp_secret=totp_secret,
-        email_preverified=email_preverified,
-        phone_preverified=phone_preverified,
-    )
+    try:
+        return otp_store.verify_exchange(
+            subject_key,
+            purpose,
+            email_code,
+            phone_code,
+            totp_secret=totp_secret,
+            email_preverified=email_preverified,
+            phone_preverified=phone_preverified,
+        )
+    except HTTPException as exc:
+        if otp_token.strip() and exc.status_code == 400 and "request" in str(exc.detail).lower():
+            return verify_otp_token(
+                otp_token.strip(),
+                subject_key,
+                purpose,
+                email_code,
+                email_preverified=email_preverified,
+            )
+        raise
 
 
 @router.post("/register/otp")
@@ -267,6 +254,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
         payload.phone_code,
         firebase_phone_id_token=payload.firebase_phone_id_token,
         firebase_email_id_token=payload.firebase_email_id_token,
+        otp_token=payload.otp_token,
     )
 
     user = User(
@@ -461,6 +449,7 @@ def verify_login_otp(payload: OtpVerifyRequest, request: Request, db: Session = 
         firebase_phone_id_token=payload.firebase_phone_id_token,
         firebase_email_id_token=payload.firebase_email_id_token,
         totp_secret=user.totp_secret if user.totp_enabled else "",
+        otp_token=payload.otp_token,
     )
     if is_pending_deletion(user):
         rem = remaining_recovery_text(user.scheduled_delete_at)
@@ -528,6 +517,7 @@ def reset_forgot_password(
         firebase_phone_id_token=payload.firebase_phone_id_token,
         firebase_email_id_token=payload.firebase_email_id_token,
         totp_secret=user.totp_secret if user.totp_enabled else "",
+        otp_token=payload.otp_token,
     )
 
     user.password_hash = hash_password(payload.new_password)

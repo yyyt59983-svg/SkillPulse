@@ -475,4 +475,48 @@ class OtpStore:
             return metadata
 
 
+def create_otp_token(
+    subject_key: str | int,
+    purpose: str,
+    code: str,
+    metadata: dict | None = None,
+) -> str:
+    """Create a short-lived signed challenge token so serverless containers verify email OTPs statelessly."""
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(minutes=settings.otp_expire_minutes)
+    payload = {
+        "kind": "otp_challenge",
+        "sub": str(subject_key),
+        "purpose": purpose,
+        "code_hash": OtpStore._hash(subject_key, purpose, code),
+        "meta": metadata or {},
+        "exp": int(expires_at.timestamp()),
+    }
+    return jwt.encode(payload, settings.secret_key, algorithm="HS256")
+
+
+def verify_otp_token(
+    otp_token: str,
+    subject_key: str | int,
+    purpose: str,
+    raw_email_code: str,
+    email_preverified: bool = False,
+) -> dict:
+    """Verify a signed OTP challenge token when in-memory OtpStore lives on another serverless instance."""
+    try:
+        payload = jwt.decode(otp_token, settings.secret_key, algorithms=["HS256"])
+    except jwt.PyJWTError as exc:
+        raise HTTPException(status_code=400, detail="Verification code expired or invalid. Request a new code.") from exc
+    if payload.get("kind") != "otp_challenge" or str(payload.get("sub")) != str(subject_key) or payload.get("purpose") != purpose:
+        raise HTTPException(status_code=400, detail="Verification code does not match this account. Request a new code.")
+    if not email_preverified:
+        email_code = re.sub(r"\D", "", (raw_email_code or "").strip())
+        expected_hash = str(payload.get("code_hash") or "")
+        actual_hash = OtpStore._hash(subject_key, purpose, email_code)
+        if not expected_hash or not hmac.compare_digest(expected_hash, actual_hash):
+            raise HTTPException(status_code=400, detail="Incorrect email verification code.")
+    meta = payload.get("meta")
+    return dict(meta) if isinstance(meta, dict) else {}
+
+
 otp_store = OtpStore()

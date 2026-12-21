@@ -198,13 +198,14 @@ export const api = {
       identifier: string,
       emailCode: string,
       phoneCode: string,
-      tokens?: { firebase_phone_id_token?: string; firebase_email_id_token?: string },
+      tokens?: { otp_token?: string; firebase_phone_id_token?: string; firebase_email_id_token?: string },
     ) =>
       request<AuthResponse>('POST', '/api/auth/otp/verify', {
         body: {
           identifier,
           email_code: emailCode,
           phone_code: phoneCode,
+          ...(tokens?.otp_token ? { otp_token: tokens.otp_token } : {}),
           ...(tokens?.firebase_phone_id_token ? { firebase_phone_id_token: tokens.firebase_phone_id_token } : {}),
           ...(tokens?.firebase_email_id_token ? { firebase_email_id_token: tokens.firebase_email_id_token } : {}),
         },
@@ -217,6 +218,7 @@ export const api = {
       email_code: string;
       phone_code: string;
       new_password: string;
+      otp_token?: string;
       firebase_phone_id_token?: string;
       firebase_email_id_token?: string;
     }) =>
