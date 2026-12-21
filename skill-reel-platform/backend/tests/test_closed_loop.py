@@ -16,6 +16,7 @@ from app.config import settings  # noqa: E402
 from app.main import app  # noqa: E402
 from app.seed import seed  # noqa: E402
 from app.services import taxonomy  # noqa: E402
+from tests.fixtures import seed_test_fixtures  # noqa: E402
 
 
 def create_demo_content(client: TestClient) -> None:
@@ -136,7 +137,7 @@ def client():
     settings.otp_dev_mode = True
     try:
         with TestClient(app) as test_client:
-            seed(reset=True)
+            seed_test_fixtures(reset=True)
             create_demo_content(test_client)
             yield test_client
     finally:
@@ -800,3 +801,15 @@ def test_profile_avatar_then_cover_upload_preserves_both(client):
     assert avatar_again.status_code == 200, avatar_again.text
     assert avatar_again.json()["user"]["cover_url"] == user_after_cover["cover_url"]
     assert avatar_again.json()["user"]["avatar_url"] != saved_avatar
+
+
+def test_clean_seed_starts_empty():
+    seed(reset=True)
+    from sqlalchemy import func, select
+    from app.database import SessionLocal
+    from app.models import Job, Reel, User
+
+    with SessionLocal() as db:
+        assert (db.scalar(select(func.count(User.id))) or 0) == 0
+        assert (db.scalar(select(func.count(Job.id))) or 0) == 0
+        assert (db.scalar(select(func.count(Reel.id))) or 0) == 0

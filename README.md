@@ -24,41 +24,27 @@
 
 ---
 
-## Download & Run Demo (`.EXE`, `.APK`, or Source)
+## Download & Run (`EXE`, `APK`, or Source)
 
-Choose whichever installer fits your device:
+Choose whichever option fits your device:
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| **Windows PC (`.exe`)** | **[SkillPulse-Demo.exe](https://github.com/yyyt59983-svg/SkillPulse/releases/latest/download/SkillPulse-Demo.exe)** | Standalone desktop app (FastAPI + React + seeded SQLite). No Python or Node.js required. |
-| **Android Mobile (`.apk`)** | **[SkillPulse-Demo.apk](https://github.com/yyyt59983-svg/SkillPulse/releases/latest/download/SkillPulse-Demo.apk)** | Standalone 9:16 mobile APK with built-in demo engine, QR scanner & camera support. |
+| **Windows PC (`.exe`)** | **[SkillPulse-Demo.exe](https://github.com/yyyt59983-svg/SkillPulse/releases/latest/download/SkillPulse-Demo.exe)** | Standalone desktop app (FastAPI + React + SQLite). No Python or Node.js required. |
+| **Android Mobile (`.apk`)** | **[SkillPulse-Demo.apk](https://github.com/yyyt59983-svg/SkillPulse/releases/latest/download/SkillPulse-Demo.apk)** | Standalone 9:16 mobile APK with local offline storage, QR scanner & camera support. |
 | **Source / Developer ZIP** | **[SkillPulse Main ZIP](https://github.com/yyyt59983-svg/SkillPulse/archive/refs/heads/main.zip)** | Extract and double-click **`run-app.bat`** (desktop + LAN) or **`run-mobile.bat`** (9:16 mobile). |
 
 > Binary releases (`.exe` & `.apk`) are built automatically by GitHub Actions in [build-demo-releases.yml](.github/workflows/build-demo-releases.yml) and published on the [Releases page](https://github.com/yyyt59983-svg/SkillPulse/releases). To build the Windows `.exe` locally, run `skill-reel-platform\build-exe.bat`.
 
-Use the **Quick Demo Login (1-click test)** buttons directly on the Sign In screen (or sign in manually with the credentials below).
-
-### Demo Test Accounts
-
-| Portal Role | Test Email | Password | What It Includes Out-of-the-Box |
-| --- | --- | --- | --- |
-| **Job Seeker** | `aarav@skillpulse.dev` | `demo1234` | Parsed PDF resume, Verified & Pending certificates, 1 showcase video reel, 1 active Interview application |
-| **Job Seeker (Gmail)** | `riyaverma.demo@gmail.com` | `Demo@2026` | Gmail-verified seeker (`+91 98765 01234`) for testing dual-channel OTP & security settings |
-| **Company** | `recruiter@technova.dev` | `demo1234` | Verified company (`TechNova Labs`) with 2 live jobs, 2 reels, and applicant pipeline |
-| **Company (Unverified)** | `talent@cloudforge.dev` | `demo1234` | Company (`CloudForge Systems`) with 1 job and 1 reel ready to test company verification |
-
-> If the backend server is offline, the frontend automatically switches to its built-in **`localStorage` demo engine** (`offline.ts`), so all UI flows, Fit % scores, QR tools, and closed-loop tests remain interactive even without Python running.
-
 ---
 
-SkillPulse connects **Job Seekers** and **Companies / Job Providers** in a mobile-first (9:16 + desktop responsive) platform. Companies share short career reels tied to open roles, while seekers get an explainable, dynamically updating **Match %** driven by skills, semantic vectors, QR/link-verified certificates, and structured rejection feedback.
+SkillPulse connects **Job Seekers** and **Companies / Job Providers** in a mobile-first (9:16 + desktop responsive) platform. It starts **clean with no pre-seeded demo accounts** — register a fresh Seeker or Company account with Gmail OTP verification to begin.
 
-### 2-Minute Demo Walkthrough
+### Quick Walkthrough
 
-1. Sign in via **Quick demo login -> Seeker (Aarav)** and browse the **Home** feed to inspect live **Fit %** breakdowns (`50 / 25 / 15 / 10`).
-2. Open **Skill AI** to test the **Domain Ranker**, run a hypothetical **What-If** simulation, or log a structured rejection (`Cloud`) and watch the recovery roadmap update.
-3. Open **Post+** to upload a certificate image/PDF — watch the device inspect visual look & scan embedded QR/links pre-post — or share your profile using **Profile -> Share / QR** & **QR Scan Spot**.
-4. Sign in via **Quick demo login -> Company** (`recruiter@technova.dev`) to inspect applicant **Match %**, move application stages, and post teaser reels in **Studio**.
+1. Open **Create account**, choose **Job Seeker** or **Company / Job Provider**, verify with your **@gmail.com** OTP, and complete onboarding.
+2. As a **Job Seeker**, upload your resume in **Skill AI** to generate the field-by-field readiness graph (`%`) and post certificates in **Post+** to populate verified technical skill percentages (`CSS`, `Java`, `Python`, etc.) at the bottom of your profile.
+3. As a **Company**, post jobs and teaser career reels in **Studio** and review applicants with explainable **Match %** breakdowns.
 
 ---
 

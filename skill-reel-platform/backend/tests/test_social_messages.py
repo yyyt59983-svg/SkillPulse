@@ -12,7 +12,7 @@ os.environ.setdefault("EMBEDDING_API_URL", "")
 
 from app.config import settings  # noqa: E402
 from app.main import app  # noqa: E402
-from app.seed import seed  # noqa: E402
+from tests.fixtures import seed_test_fixtures  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -21,7 +21,7 @@ def client():
     settings.otp_dev_mode = True
     try:
         with TestClient(app) as test_client:
-            seed(reset=True)
+            seed_test_fixtures(reset=True)
             yield test_client
     finally:
         settings.otp_dev_mode = prev

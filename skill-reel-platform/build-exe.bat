@@ -38,7 +38,6 @@ pushd "%BACKEND_DIR%"
   --exclude-module _pytest ^
   --exclude-module tkinter ^
   --add-data "app\data\skills_taxonomy.json;app\data" ^
-  --add-data "seed_assets\sample_resume.pdf;seed_assets" ^
   --add-data "%FRONTEND_DIR%\dist;frontend_dist" ^
   --hidden-import uvicorn.logging ^
   --hidden-import uvicorn.loops ^

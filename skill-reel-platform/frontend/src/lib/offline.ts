@@ -40,8 +40,8 @@ import type {
 import { ApiError } from './errors';
 import { checkPasswordStrength, isGmailEmail } from './security';
 
-const STORAGE_KEY = 'skillpulse_offline_db_v5';
-const SEED_VERSION = 5;
+const STORAGE_KEY = 'skillpulse_offline_db_v6';
+const SEED_VERSION = 6;
 
 export const OFFLINE_DOMAINS = ['Cybersecurity', 'Data Analysis', 'Full-Stack', 'AI/ML', 'Cloud/DevOps'];
 
@@ -247,9 +247,7 @@ function offlineMeta(): Meta {
     certificate_statuses: ['self_declared', 'pending_review', 'verified'],
     weights: WEIGHTS,
     formula: '50% Hard Skills + 25% Vector Fit + 15% Verified Credentials + 10% Rejection-Loop Adjustment',
-    demo_accounts: [
-      { role: 'job_provider', email: 'recruiter@technova.dev', password: 'demo1234', label: 'TechNova Labs (Company Demo)' },
-    ],
+    demo_accounts: [],
   };
 }
 
@@ -292,66 +290,31 @@ function makeUser(partial: Partial<OfflineUser> & Pick<OfflineUser, 'id' | 'role
 }
 
 function buildSeed(): OfflineDB {
-  const technovaLogo = `data:image/svg+xml;utf8,${encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
-      '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
-      '<stop offset="0%" stop-color="#0F172A"/><stop offset="100%" stop-color="#2563EB"/>' +
-      '</linearGradient></defs>' +
-      '<rect width="120" height="120" rx="28" fill="url(#g)"/>' +
-      '<text x="60" y="72" text-anchor="middle" font-family="Arial,sans-serif" font-size="44" font-weight="800" fill="#FFFFFF">TN</text>' +
-      '</svg>',
-  )}`;
-  const technova = makeUser({
-    id: 1, role: 'job_provider', name: 'Priya Sharma', email: 'recruiter@technova.dev', password: 'demo1234',
-    phone: '+91 80 4000 1200', avatar_url: technovaLogo, headline: 'Talent Partner at TechNova Labs',
-    bio: 'We build decision intelligence products for retail and fintech teams. Our early-career tracks pair every hire with a senior mentor and a real production problem.',
-    interests: ['Data Analysis', 'AI/ML', 'Full-Stack'], created_at: daysAgo(40),
-    provider_profile: { company_name: 'TechNova Labs', industry: 'Applied AI & Data Platforms', website_url: 'https://technova.example.com', company_size: '180-250', location: 'Bengaluru, India', is_verified: true, verified_at: daysAgo(40), open_roles: 2 },
-  });
-
-  const job1: OfflineJob = {
-    id: 1, provider_id: 1, title: 'Junior Data Analyst',
-    description: 'Turn product and retail telemetry into decisions using SQL, Python, Power BI, and clear storytelling.',
-    domain_tag: 'Data Analysis', required_skills: ['SQL', 'Python', 'Excel', 'Power BI', 'Statistics'],
-    preferred_skills: ['PostgreSQL', 'Data Visualization', 'Pandas', 'Communication'],
-    experience_level: 'Entry level', location: 'Bengaluru, India (Hybrid)', employment_type: 'Full-time',
-    is_active: true, created_at: daysAgo(5),
-  };
-  const job2: OfflineJob = {
-    id: 2, provider_id: 1, title: 'Associate AI/ML Engineer',
-    description: 'Build explainable semantic retrieval, ranking models, and FastAPI inference endpoints in Python.',
-    domain_tag: 'AI/ML', required_skills: ['Python', 'Machine Learning', 'PyTorch', 'NLP', 'Vector Databases'],
-    preferred_skills: ['LLMs', 'MLOps', 'Docker', 'FastAPI', 'Statistics'],
-    experience_level: 'Entry level', location: 'Remote (India)', employment_type: 'Full-time',
-    is_active: true, created_at: daysAgo(4),
-  };
-
-  const reel1: OfflineReel = {
-    id: 1, author_id: 1, linked_job_id: 1, domain_tag: 'Data Analysis',
-    caption: 'Inside TechNova Labs: how our Data Analysts turn live retail streams into dashboards.',
-    video_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-    likes_count: 14, views_count: 120, shares_count: 4, created_at: daysAgo(4),
-  };
-  const reel2: OfflineReel = {
-    id: 2, author_id: 1, linked_job_id: 2, domain_tag: 'AI/ML',
-    caption: '60-second walkthrough of our Applied AI pod shipping vector ranking in production.',
-    video_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
-    likes_count: 11, views_count: 100, shares_count: 3, created_at: daysAgo(3),
-  };
-
   return {
-    seed_version: SEED_VERSION, users: [technova], jobs: [job1, job2], reels: [reel1, reel2], interactions: [], applications: [], analyses: [], rejections: [],
-    follows: [], conversations: [], messages: [], settings: [],
+    seed_version: SEED_VERSION,
+    users: [],
+    jobs: [],
+    reels: [],
+    interactions: [],
+    applications: [],
+    analyses: [],
+    rejections: [],
+    follows: [],
+    conversations: [],
+    messages: [],
+    settings: [],
   };
 }
 
 function loadDb(): OfflineDB {
   if (memoryDb) return memoryDb;
   try {
+    localStorage.removeItem('skillpulse_offline_db_v4');
+    localStorage.removeItem('skillpulse_offline_db_v5');
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as OfflineDB;
-      if (parsed && parsed.seed_version === SEED_VERSION && Array.isArray(parsed.users) && parsed.users.length) {
+      if (parsed && parsed.seed_version === SEED_VERSION && Array.isArray(parsed.users)) {
         parsed.follows = parsed.follows ?? [];
         parsed.conversations = parsed.conversations ?? [];
         parsed.messages = parsed.messages ?? [];

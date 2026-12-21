@@ -14,14 +14,14 @@ os.environ["EMBEDDING_API_URL"] = ""
 from app.config import settings  # noqa: E402
 from app.main import app  # noqa: E402
 from app.middleware import rate_limiter  # noqa: E402
-from app.seed import seed  # noqa: E402
+from tests.fixtures import seed_test_fixtures  # noqa: E402
 
 
 @pytest.fixture(scope="module")
 def client():
     prev = settings.otp_dev_mode
     settings.otp_dev_mode = True
-    seed(reset=True)
+    seed_test_fixtures(reset=True)
     rate_limiter.reset()
     try:
         with TestClient(app) as c:

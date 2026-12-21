@@ -846,39 +846,6 @@ export default function AuthPage() {
                       Recover deleted account (24h)
                     </button>
                   </div>
-
-                  <div className="border-t border-slate-200/80 pt-3.5">
-                    <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-ink-soft">
-                      Demo company account
-                    </p>
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={async () => {
-                        setError('');
-                        setRecoveryNotice('');
-                        setCanQuickRecover(false);
-                        set('email')('recruiter@technova.dev');
-                        set('password')('demo1234');
-                        setSubmitting(true);
-                        try {
-                          await login('recruiter@technova.dev', 'demo1234');
-                          navigate(afterAuthPath, { replace: true });
-                        } catch (err) {
-                          setError(errorMessage(err, 'Demo sign-in failed.'));
-                        } finally {
-                          setSubmitting(false);
-                        }
-                      }}
-                      className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-cloud/50 px-3.5 py-2.5 text-left transition hover:border-ink/30 hover:bg-cloud disabled:opacity-60"
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate text-xs font-bold text-ink">Company · TechNova Labs</span>
-                        <span className="block truncate text-[10px] text-ink-soft">Verified recruiter demo portal</span>
-                      </span>
-                      <ArrowRight className="h-4 w-4 shrink-0 text-ink-soft" />
-                    </button>
-                  </div>
                 </form>
               ) : signinMethod === 'recover' ? (
                 <form onSubmit={submitRecover} className="space-y-4">

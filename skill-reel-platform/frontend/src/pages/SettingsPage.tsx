@@ -28,7 +28,7 @@ import { checkPasswordStrength, isGmailEmail } from '../lib/security';
 import type { SecurityOtpResult, SecurityOverview, TotpSetupResult, UserSettings } from '../types';
 
 const LOCAL_KEYS: Array<{ key: string; label: string }> = [
-  { key: 'skillpulse_offline_db_v4', label: 'Offline demo data (reels, chats and demo settings saved in this browser)' },
+  { key: 'skillpulse_offline_db_v6', label: 'Offline cache (reels, chats and settings saved in this browser)' },
   { key: 'skillpulse_token', label: 'Sign-in session on this device' },
   { key: 'skillpulse_theme', label: 'Theme choice on this device' },
 ];

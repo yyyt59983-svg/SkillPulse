@@ -50,13 +50,13 @@ if not exist "%VENV_PY%" (
     echo [1/5] Backend virtual environment found.
 )
 
-:: Initialize/seed demo database if empty (idempotent; preserves existing data)
-echo [2/5] Initializing demo database ^& accounts...
+:: Initialize clean database if empty (no pre-seeded demo accounts)
+echo [2/5] Initializing clean SkillPulse database...
 pushd "%BACKEND_DIR%"
-"%VENV_PY%" -m app.seed --demo --sample-feed
+"%VENV_PY%" -m app.seed
 if errorlevel 1 (
     popd
-    echo [ERROR] Database initialization/seed failed.
+    echo [ERROR] Database initialization failed.
     pause
     exit /b 1
 )
@@ -122,11 +122,7 @@ echo SkillPulse Mobile Mode is running!
 echo   Open on your phone (same Wi-Fi) : %MOBILE_UI_URL%
 echo   Mobile preview on this PC       : %LOCAL_UI_URL%
 echo.
-echo   Demo Test Logins (or use the 1-click Demo Test buttons in the app):
-echo     Seeker (with resume/certs): aarav@skillpulse.dev      / demo1234
-echo     Gmail Seeker              : riyaverma.demo@gmail.com  / Demo@2026
-echo     Verified Company          : recruiter@technova.dev    / demo1234
-echo.
+echo Create a fresh Seeker or Company account via Gmail OTP to start.
 echo To configure real Gmail/SMS OTP delivery anytime, run setup-otp.bat.
 echo Note: If your phone cannot connect, allow Python/Node through Windows Firewall.
 echo Close the two server terminal windows when you want to stop the app.

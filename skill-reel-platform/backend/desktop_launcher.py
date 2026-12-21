@@ -16,7 +16,7 @@ import webbrowser
 
 def _data_root() -> Path:
     base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-    folder = base / "SkillPulseDemo"
+    folder = base / "SkillPulse"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 
@@ -74,11 +74,11 @@ def main() -> None:
     from app.seed import seed  # noqa: E402
 
     print("======================================================")
-    print("  SkillPulse Standalone Demo App")
+    print("  SkillPulse Standalone Desktop App")
     print("======================================================")
     print(f"Data directory : {data_dir}")
-    print("Initializing demo accounts, jobs & reels...")
-    seed(include_demo=True, include_sample_feed=True)
+    print("Initializing clean database...")
+    seed()
 
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
     server = uvicorn.Server(config)
@@ -97,10 +97,7 @@ def main() -> None:
             time.sleep(0.25)
 
     print(f"\nSkillPulse is running at: {url}")
-    print("Demo Accounts (or use 1-Click Login on screen):")
-    print("  Seeker : aarav@skillpulse.dev      / demo1234")
-    print("  Gmail  : riyaverma.demo@gmail.com  / Demo@2026")
-    print("  Company: recruiter@technova.dev    / demo1234")
+    print("Create a fresh account directly in the app to begin.")
     print("\nKeep this window open while using the app. Press Ctrl+C to stop.\n")
     _open_app_window(url)
 
