@@ -311,14 +311,15 @@ export default function SkillAIPage() {
       {pageError && <Notice tone="error" onClose={() => setPageError('')}>{pageError}</Notice>}
       {banner && <Notice tone={banner.tone} onClose={() => setBanner(null)}>{banner.text}</Notice>}
 
-      {/* Intelligent Resume-to-Field Skill Gap & Readiness Percentage Graph */}
+      {/* Intelligent Resume-to-Field Skill Gap & Readiness Percentage Graph (only shown after resume/analysis) */}
       {ranker && (() => {
+        const aiSummary = user?.seeker_profile?.skill_ai_summary;
+        const resumeActive = Boolean(user?.seeker_profile?.resume_url || aiSummary?.resume_analyzed);
+        const hasAnalyzed = Boolean(resumeActive || latest || history.length > 0);
         const sortedFields = [...ranker.ranking].sort(
           (a, b) => (b.readiness_pct ?? b.probability) - (a.readiness_pct ?? a.probability),
         );
-        const topField = sortedFields[0];
-        const aiSummary = user?.seeker_profile?.skill_ai_summary;
-        const resumeActive = Boolean(user?.seeker_profile?.resume_url || aiSummary?.resume_analyzed);
+        const topField = hasAnalyzed ? sortedFields[0] : null;
         return (
           <div className="space-y-5">
             <section className="card card-pad space-y-4">
@@ -333,13 +334,13 @@ export default function SkillAIPage() {
                       Field-by-field job readiness graph (%)
                     </h2>
                     <p className="mt-0.5 text-xs text-ink-soft">
-                      {resumeActive
+                      {hasAnalyzed
                         ? 'Calculated from your scanned resume, uploaded certificates, showcase reels, and live field roles to help you pick your best career track.'
-                        : 'Upload your resume above to extract deeper skills. Currently showing readiness from your profile, certificates, and Interest Matrix.'}
+                        : 'Upload your resume above or run an analysis on an open role to calculate your real field-by-field job readiness (%). No proxy percentages are shown before analysis.'}
                     </p>
                   </div>
                 </div>
-                {topField && (
+                {hasAnalyzed && topField && (
                   <div className="rounded-2xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-right dark:border-indigo-500/40 dark:bg-indigo-950/60">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">Recommended track</p>
                     <p className="font-display text-sm font-extrabold text-indigo-950 dark:text-indigo-100">
@@ -349,62 +350,67 @@ export default function SkillAIPage() {
                 )}
               </div>
 
-              {/* Brief Visual Percentage Bar Graph */}
-              <div className="grid gap-3 md:grid-cols-2">
-                {sortedFields.map((row, idx) => {
-                  const pct = Math.max(0, Math.min(100, Math.round(row.readiness_pct ?? row.probability)));
-                  const matched = row.matched_skills ?? row.evidence_skills;
-                  const missing = row.missing_skills ?? [];
-                  const style = domainStyle(row.domain);
-                  return (
-                    <div
-                      key={row.domain}
-                      className={cx(
-                        'rounded-2xl border p-3.5 transition',
-                        idx === 0
-                          ? 'border-indigo-300 bg-slate-50/80 shadow-sm dark:border-indigo-500/50'
-                          : 'border-slate-200 bg-white',
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className={cx('h-2.5 w-2.5 shrink-0 rounded-full', style.dot)} />
-                          <span className="truncate font-display text-sm font-bold text-ink">{row.domain}</span>
-                          {idx === 0 && pct > 0 && (
-                            <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                              Top Pick
-                            </span>
+              {hasAnalyzed ? (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {sortedFields.map((row, idx) => {
+                    const pct = Math.max(0, Math.min(100, Math.round(row.readiness_pct ?? row.probability)));
+                    const matched = row.matched_skills ?? row.evidence_skills;
+                    const missing = row.missing_skills ?? [];
+                    const style = domainStyle(row.domain);
+                    return (
+                      <div
+                        key={row.domain}
+                        className={cx(
+                          'rounded-2xl border p-3.5 transition',
+                          idx === 0
+                            ? 'border-indigo-300 bg-slate-50/80 shadow-sm dark:border-indigo-500/50'
+                            : 'border-slate-200 bg-white',
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className={cx('h-2.5 w-2.5 shrink-0 rounded-full', style.dot)} />
+                            <span className="truncate font-display text-sm font-bold text-ink">{row.domain}</span>
+                            {idx === 0 && pct > 0 && (
+                              <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                Top Pick
+                              </span>
+                            )}
+                          </div>
+                          <span className="shrink-0 font-display text-lg font-extrabold tabular-nums text-ink">
+                            {pct}%
+                          </span>
+                        </div>
+                        <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100">
+                          <div
+                            className={cx('h-full rounded-full transition-all duration-700', style.bar)}
+                            style={{ width: `${Math.max(3, pct)}%` }}
+                          />
+                        </div>
+                        <div className="mt-2 space-y-1 text-[11px]">
+                          <p className="text-ink-soft">
+                            <strong className="text-ink">Matched ({matched.length}):</strong>{' '}
+                            {matched.length > 0 ? matched.slice(0, 5).join(', ') : 'None yet'}
+                          </p>
+                          {missing.length > 0 && (
+                            <p className="text-ink-soft">
+                              <strong className="text-rose-700 dark:text-rose-400">Skill gap:</strong>{' '}
+                              {missing.slice(0, 4).join(', ')}
+                            </p>
                           )}
                         </div>
-                        <span className="shrink-0 font-display text-lg font-extrabold tabular-nums text-ink">
-                          {pct}%
-                        </span>
                       </div>
-                      <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className={cx('h-full rounded-full transition-all duration-700', style.bar)}
-                          style={{ width: `${Math.max(3, pct)}%` }}
-                        />
-                      </div>
-                      <div className="mt-2 space-y-1 text-[11px]">
-                        <p className="text-ink-soft">
-                          <strong className="text-ink">Matched ({matched.length}):</strong>{' '}
-                          {matched.length > 0 ? matched.slice(0, 5).join(', ') : 'None yet'}
-                        </p>
-                        {missing.length > 0 && (
-                          <p className="text-ink-soft">
-                            <strong className="text-rose-700 dark:text-rose-400">Skill gap:</strong>{' '}
-                            {missing.slice(0, 4).join(', ')}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-6 text-center text-xs text-ink-soft">
+                  Ready to analyze: click <strong className="text-ink">Upload resume</strong> above to scan your PDF, DOCX, or TXT resume and reveal exact percentage readiness across every career track.
+                </div>
+              )}
             </section>
 
-            {aiSummary && (
+            {aiSummary && (hasAnalyzed || aiSummary.strong_skills.length > 0) && (
               <SkillAISummaryCard
                 summary={aiSummary}
                 viewerRole="self"
@@ -481,7 +487,7 @@ export default function SkillAIPage() {
             <div className="space-y-5">
               <section className="card card-pad">
                 <SectionHeading kicker="Domain probability ranker" title="Where your profile points" text={ranker?.method ?? 'Softmax over skills, interests and vector similarity.'} className="mb-4" />
-                {ranker ? (
+                {ranker && (user?.seeker_profile?.resume_url || user?.seeker_profile?.skill_ai_summary?.resume_analyzed || latest || history.length > 0) ? (
                   <div className="space-y-3">
                     {ranker.ranking.map((row, index) => (
                       <div key={row.domain} className="rounded-2xl border border-ink/[0.07] p-3.5">
@@ -506,10 +512,10 @@ export default function SkillAIPage() {
                         </div>
                       </div>
                     ))}
-                    <p className="text-[11px] leading-relaxed text-ink-soft/80">Evidence skills come from your resume, claimed skills and mapped certificates. Cold-start users still get a ranking from their Interest Matrix and degree.</p>
+                    <p className="text-[11px] leading-relaxed text-ink-soft/80">Evidence skills come from your resume, claimed skills and mapped certificates.</p>
                   </div>
                 ) : (
-                  <p className="text-sm text-ink-soft">Ranking is not available yet.</p>
+                  <p className="text-sm text-ink-soft">Upload your resume or run a role analysis to view domain probability percentages.</p>
                 )}
               </section>
 

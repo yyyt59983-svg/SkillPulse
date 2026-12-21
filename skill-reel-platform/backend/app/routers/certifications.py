@@ -17,6 +17,7 @@ from ..serializers import certificate_out, showcase_out
 from ..security import sha256_hex
 from ..services import taxonomy
 from ..services.feedback import sync_after_closed_loop_event
+from ..services.realtime import hub
 from ..services.storage import read_upload, save_bytes
 
 router = APIRouter(prefix="/api/certifications", tags=["Cert Hub+"])
@@ -198,6 +199,7 @@ async def upload_certificate(
     sync = sync_after_closed_loop_event(db, current_user, sync_event)
     db.commit()
     db.refresh(cert)
+    hub.broadcast({"type": "feed.updated", "kind": "certificate", "user_id": current_user.id})
     return {
         "certificate": certificate_out(cert),
         "sync": sync,
@@ -270,6 +272,7 @@ def delete_certificate(
     db.flush()
     sync = sync_after_closed_loop_event(db, current_user, "certificate_removed")
     db.commit()
+    hub.broadcast({"type": "feed.updated", "kind": "certificate", "user_id": current_user.id})
     return {"deleted": True, "sync": sync}
 
 
@@ -321,6 +324,7 @@ async def create_showcase(
     db.add(row)
     db.commit()
     db.refresh(row)
+    hub.broadcast({"type": "feed.updated", "kind": "showcase", "user_id": current_user.id})
     return showcase_out(row)
 
 
@@ -335,6 +339,7 @@ def delete_showcase(
         raise HTTPException(status_code=404, detail="Showcase entry not found.")
     db.delete(row)
     db.commit()
+    hub.broadcast({"type": "feed.updated", "kind": "showcase", "user_id": current_user.id})
     return {"deleted": True, "showcase_id": showcase_id}
 
 

@@ -45,7 +45,7 @@ function profileTitle(card: ProfileCard): string {
 
 export function DirectoryView({ audience }: { audience: 'seeker' | 'provider' }) {
   const isSeeker = audience === 'seeker';
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const initialQuery =
@@ -210,13 +210,14 @@ export function DirectoryView({ audience }: { audience: 'seeker' | 'provider' })
             }
           : card;
       setData((current) => (current ? { ...current, profiles: (current.profiles ?? []).map(patch) } : current));
+      await refreshUser();
       setNotice(
-        result.requested
-          ? 'Follow request sent. They will appear in your Following list once accepted.'
-          : 'Follow request cancelled / unfollowed.',
+        result.following
+          ? 'Now following this profile. Followers and following counts updated.'
+          : 'Unfollowed profile.',
       );
     } catch (err) {
-      setNotice(errorMessage(err, 'Could not update follow request.'));
+      setNotice(errorMessage(err, 'Could not update follow status.'));
     } finally {
       setFollowBusyId(null);
     }

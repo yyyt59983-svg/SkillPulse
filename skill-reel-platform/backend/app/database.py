@@ -2,8 +2,9 @@ from collections.abc import Generator
 
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
-from .config import settings
+from .config import IS_VERCEL, settings
 
 
 class Base(DeclarativeBase):
@@ -13,7 +14,10 @@ class Base(DeclarativeBase):
 def _engine_kwargs(url: str) -> dict:
     if url.startswith("sqlite"):
         return {"connect_args": {"check_same_thread": False}}
-    return {"pool_pre_ping": True}
+    kwargs: dict = {"pool_pre_ping": True}
+    if IS_VERCEL:
+        kwargs["poolclass"] = NullPool
+    return kwargs
 
 
 engine = create_engine(settings.database_url, future=True, **_engine_kwargs(settings.database_url))
@@ -40,8 +44,16 @@ def init_db() -> None:
     from . import models  # noqa: F401  (register mappers)
 
     if settings.is_postgres:
-        with engine.begin() as conn:
-            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        for stmt in (
+            "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public",
+            "CREATE EXTENSION IF NOT EXISTS vector",
+        ):
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text(stmt))
+                break
+            except Exception:
+                continue
     Base.metadata.create_all(bind=engine)
     # Lightweight additive column migration for existing SQLite/Postgres databases.
     inspector = inspect(engine)

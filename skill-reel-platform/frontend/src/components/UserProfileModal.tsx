@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { api, mediaUrl } from '../lib/api';
 import { errorMessage } from '../lib/errors';
 import { compactNumber, cx, domainStyle } from '../lib/format';
@@ -544,6 +545,7 @@ export function UserProfileModal({
   onClose: () => void;
   onUpdated?: (updated: ProfileCard) => void;
 }) {
+  const { refreshUser } = useAuth();
   const navigate = useNavigate();
   const [profile, setProfile] = useState<ProfileCard | null>(null);
   const [loading, setLoading] = useState(false);
@@ -597,8 +599,9 @@ export function UserProfileModal({
       };
       setProfile(next);
       onUpdated?.(next);
+      await refreshUser();
     } catch (err) {
-      setError(errorMessage(err, 'Could not update follow request.'));
+      setError(errorMessage(err, 'Could not update follow status.'));
     } finally {
       setFollowBusy(false);
     }

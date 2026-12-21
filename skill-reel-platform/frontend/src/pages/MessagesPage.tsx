@@ -9,12 +9,13 @@ import {
   MessageSquare,
   Paperclip,
   Send,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Avatar, EmptyState, Notice, ProviderBlueBadge } from '../components/ui';
+import { Avatar, EmptyState, Modal, Notice, ProviderBlueBadge } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useRealtime, useRealtimeEvent } from '../context/RealtimeContext';
 import { api, mediaUrl } from '../lib/api';
@@ -128,6 +129,10 @@ export default function MessagesPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [actionMsg, setActionMsg] = useState<Message | null>(null);
+  const [deletingMsg, setDeletingMsg] = useState(false);
+  const longPressTimerRef = useRef<number | null>(null);
+  const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -185,22 +190,27 @@ export default function MessagesPage() {
     };
   }, [activeId, refreshUnread, loadConversations]);
 
-  // Fallback refresh for the open thread (also covers offline tabs and no-WebSocket networks).
+  // Live refresh for open thread & deletions across devices
   useEffect(() => {
     if (!activeId) return;
-    const timer = window.setInterval(() => {
+    const syncThread = () => {
+      if (document.visibilityState !== 'visible') return;
       api.messages
         .thread(activeId)
         .then((result) => {
-          setMessages((current) => {
-            const merged = [...current];
-            for (const item of result.items) if (!merged.some((row) => row.id === item.id)) merged.push(item);
-            return merged.sort((a, b) => a.id - b.id);
-          });
+          setMessages(result.items);
+          setConversations((current) => current.map((item) => (item.id === activeId ? result.conversation : item)));
         })
         .catch(() => undefined);
-    }, 4000);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(syncThread, 3500);
+    window.addEventListener('focus', syncThread);
+    document.addEventListener('visibilitychange', syncThread);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', syncThread);
+      document.removeEventListener('visibilitychange', syncThread);
+    };
   }, [activeId]);
 
   useEffect(() => {
@@ -222,10 +232,42 @@ export default function MessagesPage() {
       }
       void loadConversations();
       void refreshUnread();
+    } else if (event.type === 'message.deleted') {
+      const convId = Number(event.conversation_id);
+      const msgId = Number(event.message_id);
+      if (convId === activeId) {
+        setMessages((current) => current.filter((item) => item.id !== msgId));
+      }
+      void loadConversations();
     } else if (event.type === 'message.read') {
       void loadConversations();
     }
   });
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    pressOriginRef.current = null;
+  };
+
+  const confirmDeleteMessage = async () => {
+    if (!actionMsg) return;
+    setDeletingMsg(true);
+    setError('');
+    try {
+      await api.messages.delete(actionMsg.id);
+      setMessages((current) => current.filter((item) => item.id !== actionMsg.id));
+      setActionMsg(null);
+      setNotice('Message deleted.');
+      void loadConversations();
+    } catch (err) {
+      setError(errorMessage(err, 'Could not delete that message.'));
+    } finally {
+      setDeletingMsg(false);
+    }
+  };
 
   const send = async (event: FormEvent) => {
     event.preventDefault();
@@ -425,9 +467,33 @@ export default function MessagesPage() {
                         )}
                         <div className={cx('flex', mine ? 'justify-end' : 'justify-start')}>
                           <div
+                            onPointerDown={(ev) => {
+                              if (!mine) return;
+                              cancelLongPress();
+                              pressOriginRef.current = { x: ev.clientX, y: ev.clientY };
+                              longPressTimerRef.current = window.setTimeout(() => {
+                                setActionMsg(message);
+                                longPressTimerRef.current = null;
+                              }, 460);
+                            }}
+                            onPointerMove={(ev) => {
+                              if (!pressOriginRef.current) return;
+                              const dx = Math.abs(ev.clientX - pressOriginRef.current.x);
+                              const dy = Math.abs(ev.clientY - pressOriginRef.current.y);
+                              if (dx > 8 || dy > 8) cancelLongPress();
+                            }}
+                            onPointerUp={cancelLongPress}
+                            onPointerCancel={cancelLongPress}
+                            onContextMenu={(ev) => {
+                              if (!mine) return;
+                              ev.preventDefault();
+                              cancelLongPress();
+                              setActionMsg(message);
+                            }}
+                            title={mine ? 'Long-press or right-click to delete message' : undefined}
                             className={cx(
-                              'max-w-[85%] space-y-2 rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm sm:max-w-[72%]',
-                              mine ? 'rounded-br-md bg-ink text-white' : 'rounded-bl-md border border-slate-200 bg-white text-ink',
+                              'max-w-[85%] select-none space-y-2 rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm sm:max-w-[72%]',
+                              mine ? 'cursor-pointer rounded-br-md bg-ink text-white active:scale-[0.98]' : 'rounded-bl-md border border-slate-200 bg-white text-ink',
                             )}
                           >
                             {message.attachment_url && <MessageAttachment message={message} mine={mine} />}
@@ -501,8 +567,8 @@ export default function MessagesPage() {
                     <span className="hidden sm:inline">{sending ? 'Sending…' : 'Send'}</span>
                   </button>
                 </div>
-                <p className="mt-2 hidden px-1 text-[10px] text-ink-soft/80 sm:block">
-                  Attachments can be images, videos, PDFs, DOCX, spreadsheets, text, audio or archives.
+                <p className="mt-2 px-1 text-[10px] text-ink-soft/80">
+                  Tip: Long-press (or right-click) any message you sent to delete it.
                 </p>
               </form>
             </>
@@ -524,6 +590,47 @@ export default function MessagesPage() {
           )}
         </section>
       </div>
+
+      <Modal
+        open={Boolean(actionMsg)}
+        onClose={() => {
+          if (!deletingMsg) setActionMsg(null);
+        }}
+        title="Message options"
+        subtitle="Long-pressed message actions"
+        size="sm"
+      >
+        {actionMsg && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs text-ink-soft">
+              {actionMsg.body ? (
+                <p className="line-clamp-3 font-medium text-ink">“{actionMsg.body}”</p>
+              ) : (
+                <p className="font-medium text-ink">Attachment: {actionMsg.attachment_name || 'Media file'}</p>
+              )}
+              <p className="mt-1 text-[11px]">{new Date(actionMsg.created_at).toLocaleString()}</p>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={deletingMsg}
+                onClick={() => setActionMsg(null)}
+                className="btn-secondary btn-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingMsg}
+                onClick={() => void confirmDeleteMessage()}
+                className="btn-danger btn-sm"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> {deletingMsg ? 'Deleting…' : 'Delete message'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

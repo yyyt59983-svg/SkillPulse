@@ -218,9 +218,11 @@ export function ReelFeed({ mode }: { mode: 'seeker' | 'provider' }) {
   const [promptHidden, setPromptHidden] = useState(readPromptHidden);
   const viewedRef = useRef<Set<number>>(new Set());
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const data = await api.reels.list(domain);
       setReels(data.items);
@@ -251,22 +253,31 @@ export function ReelFeed({ mode }: { mode: 'seeker' | 'provider' }) {
         );
       }
     } catch (err) {
-      setError(errorMessage(err, 'Could not load reels.'));
+      if (!silent) setError(errorMessage(err, 'Could not load reels.'));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [domain]);
 
   useEffect(() => {
-    void load();
+    void load(false);
   }, [load]);
 
-  // Live updates: new reels and counts change on every connected device.
+  // Real-time feed sync across all users & devices (WebSocket events + live polling + tab focus)
   useEffect(() => {
+    const syncFeed = () => {
+      if (document.visibilityState === 'visible') {
+        void load(true);
+      }
+    };
+    const interval = window.setInterval(syncFeed, 10_000);
+    window.addEventListener('focus', syncFeed);
+    document.addEventListener('visibilitychange', syncFeed);
+
     const onEvent = (event: Event) => {
       const detail = (event as CustomEvent<{ type?: string; reel_id?: number; likes_count?: number; comments_count?: number; views_count?: number }>).detail;
       if (!detail) return;
-      if (detail.type === 'reel.new' || detail.type === 'reel.delete') void load();
+      if (detail.type === 'reel.new' || detail.type === 'reel.delete' || detail.type === 'feed.updated') void load(true);
       if (detail.type === 'reel.update' && typeof detail.reel_id === 'number') {
         const id = detail.reel_id;
         setReels((current) =>
@@ -284,7 +295,12 @@ export function ReelFeed({ mode }: { mode: 'seeker' | 'provider' }) {
       }
     };
     window.addEventListener('skillpulse:realtime', onEvent);
-    return () => window.removeEventListener('skillpulse:realtime', onEvent);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncFeed);
+      document.removeEventListener('visibilitychange', syncFeed);
+      window.removeEventListener('skillpulse:realtime', onEvent);
+    };
   }, [load]);
 
   const stats = useMemo(() => {

@@ -467,6 +467,7 @@ export interface DomainRankRow {
 
 export interface DomainRanker {
   source: string;
+  analyzed?: boolean;
   interests: string[];
   acquired_skills: string[];
   ranking: DomainRankRow[];
@@ -637,6 +638,8 @@ export interface FollowResult {
   is_mutual?: boolean;
   followers_count: number;
   following_count: number;
+  viewer_following_count?: number;
+  viewer_followers_count?: number;
 }
 
 export interface ProfileConnectionUser {

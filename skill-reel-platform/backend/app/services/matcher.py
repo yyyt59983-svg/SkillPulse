@@ -471,6 +471,7 @@ def domain_ranker(db: Session, seeker_user: User) -> dict:
         acquired |= set(taxonomy.extract_skills(cert.title or ""))
 
     vector, source, _, _, _ = profile_vector(db, seeker_user, seeker)
+    has_evidence = bool(acquired or (seeker.resume_text or "").strip() or certs or showcases)
     active_jobs = list(db.scalars(select(Job).where(Job.is_active.is_(True))).all())
 
     rows: list[dict] = []
@@ -519,7 +520,9 @@ def domain_ranker(db: Session, seeker_user: User) -> dict:
             + 0.12 * interest_signal
             + 0.08 * domain_cert_signal
         )
-        if domain_jobs:
+        if not has_evidence:
+            readiness_pct = 0.0
+        elif domain_jobs:
             job_scores = [compute_match(db, seeker_user, job)["total"] for job in domain_jobs]
             avg_job_fit = sum(job_scores) / len(job_scores)
             readiness_pct = _round(min(99.0, max(0.0, 0.55 * benchmark_pct + 0.45 * avg_job_fit)), 1)
@@ -555,12 +558,13 @@ def domain_ranker(db: Session, seeker_user: User) -> dict:
     best_ready = max(rows, key=lambda row: row["readiness_pct"], default=None)
     return {
         "source": source,
+        "analyzed": has_evidence,
         "interests": interests,
         "acquired_skills": sorted(acquired),
         "ranking": rows,
         "top_domain": rows[0]["domain"] if rows else None,
-        "top_readiness_domain": best_ready["domain"] if best_ready else None,
-        "top_readiness_pct": best_ready["readiness_pct"] if best_ready else 0.0,
+        "top_readiness_domain": best_ready["domain"] if (has_evidence and best_ready) else None,
+        "top_readiness_pct": best_ready["readiness_pct"] if (has_evidence and best_ready) else 0.0,
         "method": "Per-field job readiness % (58% skill coverage, 22% semantic fit, 12% interest, 8% credentials, blended with live field roles) alongside softmax track probability.",
     }
 

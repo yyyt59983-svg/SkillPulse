@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..config import IS_VERCEL
+from ..config import IS_VERCEL, settings
 from ..database import get_db
 from ..deps import get_current_user, provider_only, seeker_only
 from ..models import (
@@ -97,13 +97,17 @@ def update_my_profile(
 
 
 async def _save_profile_image(file: UploadFile, folder: str, max_mb: int) -> str:
-    """Validate and save a profile image upload, returning its public URL or inline data URI on Vercel."""
+    """Validate and save a profile image upload, using Vercel Blob CDN when available."""
     try:
         data, filename = await read_upload(file, AVATAR_EXTENSIONS, "image")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if len(data) > max_mb * 1024 * 1024:
         raise HTTPException(status_code=400, detail=f"Image is larger than {max_mb} MB.")
+    if settings.blob_read_write_token.strip():
+        public_url, _ = save_bytes(folder, filename, data)
+        if public_url.startswith("http"):
+            return public_url
     if IS_VERCEL and len(data) <= 3_500_000:
         suffix = Path(filename).suffix.lower()
         mime = mimetypes.types_map.get(suffix) or file.content_type or "image/jpeg"

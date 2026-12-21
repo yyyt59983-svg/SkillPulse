@@ -45,7 +45,7 @@ def toggle_follow(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Send a follow request, cancel a pending request, or unfollow an accepted follow."""
+    """Toggle following another user and update both followers and following counts immediately."""
     if user_id == current_user.id:
         raise HTTPException(status_code=400, detail="You cannot follow your own account.")
     target = _user_or_404(db, user_id)
@@ -55,33 +55,37 @@ def toggle_follow(
     if existing is not None:
         db.delete(existing)
         follow_status = "none"
-        requested = False
+        is_following = False
     else:
-        db.add(Follow(follower_id=current_user.id, following_id=target.id, status="pending"))
-        follow_status = "pending"
-        requested = True
+        db.add(Follow(follower_id=current_user.id, following_id=target.id, status="accepted"))
+        follow_status = "accepted"
+        is_following = True
     db.commit()
     profile = public_profile_out(db, target, current_user.id)
+    my_counts = follow_counts(db, current_user.id, None)
     hub.broadcast(
         {
-            "type": "follow.request" if requested else "follow.update",
+            "type": "follow.update",
             "user_id": target.id,
             "follower_id": current_user.id,
-            "following": False,
+            "following": is_following,
             "follow_status": follow_status,
             "followers_count": profile["followers_count"],
+            "following_count": my_counts["following_count"],
         },
         [target.id, current_user.id],
     )
     return {
         "user_id": target.id,
-        "following": False,
+        "following": is_following,
         "follow_status": follow_status,
-        "requested": requested,
+        "requested": False,
         "follows_you": profile["follows_you"],
-        "is_mutual": False,
+        "is_mutual": profile["is_mutual"],
         "followers_count": profile["followers_count"],
         "following_count": profile["following_count"],
+        "viewer_following_count": my_counts["following_count"],
+        "viewer_followers_count": my_counts["followers_count"],
     }
 
 

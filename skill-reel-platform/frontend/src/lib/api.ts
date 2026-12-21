@@ -368,6 +368,8 @@ export const api = {
     send: (conversationId: number, form: FormData) =>
       request<Message>('POST', `/api/messages/conversations/${conversationId}/messages`, { form, timeoutMs: 60_000 }),
     read: (conversationId: number) => request<{ read: boolean; conversation_id: number }>('POST', `/api/messages/conversations/${conversationId}/read`),
+    delete: (messageId: number) =>
+      request<{ deleted: boolean; message_id: number; conversation_id: number }>('DELETE', `/api/messages/${messageId}`),
   },
 
   settings: {

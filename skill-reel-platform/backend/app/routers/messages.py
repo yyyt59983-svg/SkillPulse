@@ -235,6 +235,30 @@ def mark_read(
     return {"read": True, "conversation_id": conversation.id}
 
 
+@router.delete("/{message_id}")
+def delete_message(
+    message_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    message = db.get(Message, message_id)
+    if message is None:
+        raise HTTPException(status_code=404, detail="Message not found.")
+    conversation = _conversation_or_404(db, message.conversation_id, current_user.id)
+    if message.sender_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only delete messages you sent.")
+    conv_id = message.conversation_id
+    peer_id = conversation_peer_id(conversation, current_user.id)
+    db.delete(message)
+    conversation.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    hub.broadcast(
+        {"type": "message.deleted", "conversation_id": conv_id, "message_id": message_id},
+        [current_user.id, peer_id],
+    )
+    return {"deleted": True, "message_id": message_id, "conversation_id": conv_id}
+
+
 @ws_router.websocket("/api/ws")
 async def realtime_socket(websocket: WebSocket, token: str = Query(default="")):
     db = SessionLocal()

@@ -47,23 +47,13 @@ def test_directory_lists_people_for_seekers_and_follow_toggles(client: TestClien
     assert {person["id"] for person in people} == {1, 2, 4}
     assert all(person["is_self"] is False for person in people)
 
-    # 1. Sending follow sends a pending follow request (followers_count remains 0 until accepted).
+    # 1. Following a user updates both follower and following counts immediately.
     req = client.post("/api/social/follow/1", headers=seeker)
     assert req.status_code == 200, req.text
-    assert req.json()["following"] is False
-    assert req.json()["follow_status"] == "pending"
-    assert req.json()["requested"] is True
-    assert req.json()["followers_count"] == 0
-
-    # Target user sees the incoming follow request and accepts it.
-    incoming = client.get("/api/social/follow-requests", headers=provider)
-    assert incoming.status_code == 200, incoming.text
-    assert incoming.json()["incoming_count"] == 1
-    request_id = incoming.json()["incoming"][0]["id"]
-    accepted = client.post(f"/api/social/follow-requests/{request_id}/accept", headers=provider)
-    assert accepted.status_code == 200, accepted.text
-    assert accepted.json()["follow_status"] == "accepted"
-    assert accepted.json()["followers_count"] == 1
+    assert req.json()["following"] is True
+    assert req.json()["follow_status"] == "accepted"
+    assert req.json()["followers_count"] == 1
+    assert req.json()["viewer_following_count"] == 1
 
     # 2. One-way follow cannot view target's followers/following list until mutual follow!
     locked = client.get("/api/social/profiles/1/connections?kind=followers", headers=seeker)
@@ -71,12 +61,10 @@ def test_directory_lists_people_for_seekers_and_follow_toggles(client: TestClien
     assert locked.json()["allowed"] is False
     assert locked.json()["reason"] == "mutual_follow_required"
 
-    # Reverse follow request + accept unlocks mutual connections and public performance/strength stats.
+    # Reverse follow unlocks mutual connections and public performance/strength stats.
     rev_req = client.post("/api/social/follow/3", headers=provider)
-    assert rev_req.json()["follow_status"] == "pending"
-    seeker_reqs = client.get("/api/social/follow-requests", headers=seeker).json()
-    assert seeker_reqs["incoming_count"] == 1
-    client.post(f"/api/social/follow-requests/{seeker_reqs['incoming'][0]['id']}/accept", headers=seeker)
+    assert rev_req.json()["follow_status"] == "accepted"
+    assert rev_req.json()["is_mutual"] is True
 
     unlocked = client.get("/api/social/profiles/1/connections?kind=followers", headers=seeker)
     assert unlocked.status_code == 200
@@ -151,6 +139,14 @@ def test_messages_attachments_unread_and_realtime(client: TestClient):
     assert len(thread.json()["items"]) == 2
     assert "email" not in (thread.json()["conversation"]["peer"] or {})
     assert client.get("/api/messages/unread-count", headers=seeker).json()["unread"] == 0
+
+    # Long-press delete removes only sender's own messages.
+    sent_id = thread.json()["items"][0]["id"]
+    assert client.delete(f"/api/messages/{sent_id}", headers=seeker).status_code == 403
+    deleted = client.delete(f"/api/messages/{sent_id}", headers=provider)
+    assert deleted.status_code == 200 and deleted.json()["deleted"] is True
+    after_delete = client.get(f"/api/messages/conversations/{conversation_id}/messages", headers=seeker).json()
+    assert len(after_delete["items"]) == 1
 
     # Image attachment is accepted too.
     image = client.post(

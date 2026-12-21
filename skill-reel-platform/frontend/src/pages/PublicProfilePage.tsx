@@ -12,7 +12,7 @@ import { errorMessage } from '../lib/errors';
 import type { ProfileCard } from '../types';
 
 export default function PublicProfilePage() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { userId } = useParams<{ userId: string }>();
   const navigate = useNavigate();
 
@@ -100,8 +100,9 @@ export default function PublicProfilePage() {
         followers_count: res.followers_count,
         following_count: res.following_count,
       });
+      await refreshUser();
     } catch (err) {
-      setError(errorMessage(err, 'Could not update follow request.'));
+      setError(errorMessage(err, 'Could not update follow status.'));
     } finally {
       setFollowBusy(false);
     }

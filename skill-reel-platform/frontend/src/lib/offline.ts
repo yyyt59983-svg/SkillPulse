@@ -1884,26 +1884,28 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     const target = db.users.find((row) => row.id === targetId);
     if (!target) throw new ApiError(404, 'Profile not found.');
     const existing = db.follows.find((row) => row.follower_id === user.id && row.following_id === targetId);
-    let follow_status: 'none' | 'pending' | 'accepted';
-    let requested = false;
+    let follow_status: 'none' | 'accepted' = 'accepted';
+    let following = true;
     if (existing) {
       db.follows = db.follows.filter((row) => row !== existing);
       follow_status = 'none';
+      following = false;
     } else {
-      db.follows.push({ id: nextId(db.follows), follower_id: user.id, following_id: targetId, status: 'pending', created_at: nowIso() });
-      follow_status = 'pending';
-      requested = true;
+      db.follows.push({ id: nextId(db.follows), follower_id: user.id, following_id: targetId, status: 'accepted', created_at: nowIso() });
     }
     const stats = followStats(db, targetId, user.id);
+    const myStats = followStats(db, user.id);
     return {
       user_id: targetId,
-      following: false,
+      following,
       follow_status,
-      requested,
+      requested: false,
       follows_you: stats.follows_you,
-      is_mutual: false,
+      is_mutual: stats.is_mutual,
       followers_count: stats.followers_count,
       following_count: stats.following_count,
+      viewer_following_count: myStats.following_count,
+      viewer_followers_count: myStats.followers_count,
     };
   }
   if (method === 'GET' && path === '/api/social/follow-requests') {
@@ -2075,6 +2077,18 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
       return { read: true, conversation_id: row.id };
     }
   }
+  if (method === 'DELETE' && seg[1] === 'messages' && seg[2] && seg.length === 3) {
+    const msgId = Number(seg[2]);
+    const msg = db.messages.find((item) => item.id === msgId);
+    if (!msg) throw new ApiError(404, 'Message not found.');
+    const conv = db.conversations.find((item) => item.id === msg.conversation_id);
+    if (!conv || (user.id !== conv.user_a_id && user.id !== conv.user_b_id)) throw new ApiError(403, 'You are not part of this conversation.');
+    if (msg.sender_id !== user.id) throw new ApiError(403, 'You can only delete messages you sent.');
+    db.messages = db.messages.filter((item) => item.id !== msgId);
+    conv.updated_at = nowIso();
+    window.dispatchEvent(new CustomEvent('skillpulse:realtime', { detail: { type: 'message.deleted', conversation_id: conv.id, message_id: msgId } }));
+    return { deleted: true, message_id: msgId, conversation_id: conv.id };
+  }
 
   // Account settings
   if (path === '/api/settings') {
@@ -2242,6 +2256,9 @@ function domainRank(db: OfflineDB, user: OfflineUser): DomainRanker {
     ...profile.certificates.flatMap((c) => [...c.mapped_skills, ...extractSkills(c.title)]),
     ...profile.showcase.flatMap((s) => [...s.skill_tags, ...extractSkills(`${s.title} ${s.notes}`)]),
   ]));
+  const hasEvidence = Boolean(
+    acquired.size || profile.resume_text_preview.trim() || profile.certificates.length || profile.showcase.length,
+  );
   const activeJobs = db.jobs.filter((j) => j.is_active);
   const rows: DomainRankRow[] = OFFLINE_DOMAINS.map((domain): DomainRankRow => {
     const skills = SKILL_ROWS.filter(([, skillDomain]) => skillDomain === domain).map(([name]) => name);
@@ -2280,8 +2297,8 @@ function domainRank(db: OfflineDB, user: OfflineUser): DomainRanker {
       + 0.12 * interestSignal
       + 0.08 * certSignal
     );
-    let readinessPct = round(Math.min(99, Math.max(0, benchmarkPct)), 1);
-    if (domainJobs.length) {
+    let readinessPct = hasEvidence ? round(Math.min(99, Math.max(0, benchmarkPct)), 1) : 0;
+    if (hasEvidence && domainJobs.length) {
       const avgFit = sum(domainJobs.map((j) => computeMatch(db, user, j).total)) / domainJobs.length;
       readinessPct = round(Math.min(99, Math.max(0, 0.55 * benchmarkPct + 0.45 * avgFit)), 1);
     }
@@ -2310,12 +2327,13 @@ function domainRank(db: OfflineDB, user: OfflineUser): DomainRanker {
   const bestReady = rows.reduce((best, r) => ((r.readiness_pct ?? 0) > (best?.readiness_pct ?? -1) ? r : best), rows[0]);
   return {
     source: 'offline-lexical-cosine',
+    analyzed: hasEvidence,
     interests: [...user.interests],
     acquired_skills: Array.from(acquired).sort(),
     ranking: rows,
     top_domain: rows[0]?.domain ?? null,
-    top_readiness_domain: bestReady?.domain ?? null,
-    top_readiness_pct: bestReady?.readiness_pct ?? 0,
+    top_readiness_domain: hasEvidence ? (bestReady?.domain ?? null) : null,
+    top_readiness_pct: hasEvidence ? (bestReady?.readiness_pct ?? 0) : 0,
     method: 'Per-field job readiness % (58% skill coverage, 22% semantic fit, 12% interest, 8% credentials, blended with live field roles) alongside softmax track probability.',
   };
 }
