@@ -454,7 +454,7 @@ export default function CertHubPage() {
                     <ImageIcon className="h-6 w-6" />
                   </span>
                   <span className="text-sm font-bold text-ink">Tap to upload certificate photo or PDF</span>
-                  <span className="text-xs text-ink-soft">Skill AI analyzes skills &amp; career track strength automatically across all your posts</span>
+                  <span className="text-xs text-ink-soft">Skill AI detects technical skills like CSS, Java, Python &amp; adds them to your profile</span>
                 </button>
                 <div className="flex justify-center">
                   <button
@@ -493,7 +493,7 @@ export default function CertHubPage() {
                         </span>
                       </div>
                       <p className="leading-relaxed opacity-90">
-                        All uploaded certificate posts contribute directly to your overall strongest field &amp; skill percentage analysis shown at the end of your profile.
+                        Uploaded certificates automatically extract technical skills (like CSS, Java, Python, SQL) and display your skill strength percentages at the bottom of your profile.
                       </p>
                       {detectedSkills.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">

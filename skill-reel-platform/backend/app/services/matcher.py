@@ -600,7 +600,7 @@ def seeker_skill_strength_summary(db: Session, seeker_user: User) -> dict:
     verified_skills_set: set[str] = set()
     for cert in certs:
         c_skills = set(taxonomy.normalize_skills(cert.mapped_skills_json or [])) | set(
-            taxonomy.extract_skills(cert.title or "")
+            taxonomy.extract_skills(f"{cert.title or ''} {cert.file_name or ''}")
         )
         for skill in c_skills:
             cert_counts[skill] = cert_counts.get(skill, 0) + 1
@@ -618,30 +618,33 @@ def seeker_skill_strength_summary(db: Session, seeker_user: User) -> dict:
     all_skills = claimed_set | resume_skills | profile_text_skills | set(cert_counts.keys()) | set(reel_counts.keys())
     strong_skills: list[dict] = []
     for skill in sorted(all_skills):
-        score = 52
+        dom = taxonomy.skill_domain(skill)
+        # Keep only technical skills (exclude generic soft-skill Core labels when certificate/technical skills exist)
+        if dom == "Core":
+            continue
+        score = 54
         sources: list[str] = []
-        if skill in claimed_set or skill in profile_text_skills:
-            sources.append("Profile")
-        if skill in resume_skills:
-            score += 22
-            sources.append("Resume")
         c_num = cert_counts.get(skill, 0)
         if c_num > 0:
             is_ver = skill in verified_skills_set
-            score += (22 if is_ver else 16) + min(8, (c_num - 1) * 4)
-            sources.append("Verified Certificate" if is_ver else "Certificate Post")
+            score += (26 if is_ver else 22) + min(10, (c_num - 1) * 5)
+            sources.append("Verified Certificate" if is_ver else "Certificate")
+        if skill in resume_skills:
+            score += 14
+            sources.append("Resume")
         r_num = reel_counts.get(skill, 0)
         if r_num > 0:
-            score += min(15, 10 + (r_num - 1) * 3)
+            score += min(12, 8 + (r_num - 1) * 3)
             sources.append("Showcase Reel")
-        dom = taxonomy.skill_domain(skill)
+        if (skill in claimed_set or skill in profile_text_skills) and not sources:
+            sources.append("Profile")
         if dom in interests:
-            score += 4
+            score += 3
         strong_skills.append(
             {
                 "skill": skill,
                 "domain": dom,
-                "strength_pct": min(99, max(45, int(score))),
+                "strength_pct": min(99, max(50, int(score))),
                 "sources": sources,
                 "verified": skill in verified_skills_set,
             }
@@ -671,5 +674,5 @@ def seeker_skill_strength_summary(db: Session, seeker_user: User) -> dict:
             }
             for row in fields_sorted
         ],
-        "strong_skills": strong_skills[:14],
+        "strong_skills": strong_skills[:20],
     }

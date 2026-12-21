@@ -33,6 +33,17 @@ class VerifyCertificateBody(BaseModel):
     qr_verified: bool = False
 
 
+def _extract_pdf_text(data: bytes) -> str:
+    """Best-effort text extraction from an uploaded PDF certificate for technical skill detection."""
+    if not data:
+        return ""
+    try:
+        reader = PdfReader(BytesIO(data))
+        return "\n".join((page.extract_text() or "") for page in reader.pages[:4])
+    except Exception:
+        return ""
+
+
 def _extract_pdf_verification_url(data: bytes) -> str:
     """Best-effort extraction of an issuer verification URL from PDF link annotations or text."""
     if not data:
@@ -120,7 +131,6 @@ async def upload_certificate(
     qr_payload = qr_payload.strip()
     if len(title) < 2:
         raise HTTPException(status_code=422, detail="Certificate title is required.")
-    skills = _parse_list(mapped_skills) or taxonomy.extract_skills(title)
     if declaration_type not in {"upload", "self_declared"}:
         raise HTTPException(status_code=422, detail="declaration_type must be 'upload' or 'self_declared'.")
     if declaration_type == "upload" and file is None and not credential_id and not verification_url and not qr_payload:
@@ -132,14 +142,21 @@ async def upload_certificate(
     file_bytes = b""
     file_url = ""
     file_name = ""
+    pdf_text = ""
     if file is not None:
         try:
             file_bytes, file_name = await read_upload(file, CERT_EXTENSIONS, "certificate")
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         file_url, _ = save_bytes("certificates", file_name, file_bytes)
-        if not verification_url and file_name.lower().endswith(".pdf"):
-            verification_url = _extract_pdf_verification_url(file_bytes)
+        if file_name.lower().endswith(".pdf"):
+            pdf_text = _extract_pdf_text(file_bytes)
+            if not verification_url:
+                verification_url = _extract_pdf_verification_url(file_bytes)
+
+    explicit_skills = _parse_list(mapped_skills)
+    extracted = taxonomy.extract_skills(f"{title} {file_name} {pdf_text}")
+    skills = explicit_skills or extracted
 
     if not verification_url and _is_valid_http_url(qr_payload):
         verification_url = qr_payload

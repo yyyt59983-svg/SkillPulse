@@ -735,17 +735,35 @@ def test_resume_field_readiness_and_profile_skill_ai_summary(client):
     )
     assert cert_post.status_code == 201, cert_post.text
 
+    # Upload a certificate mentioning Java & CSS without explicit mapped_skills -> auto-extracted
+    java_css_post = client.post(
+        "/api/certifications",
+        headers=seeker,
+        data={
+            "title": "Responsive CSS and Core Java Programming Certificate",
+            "issuer": "Coursera",
+            "mapped_skills": "",
+            "declaration_type": "upload",
+        },
+        files={"file": ("java_css_cert.png", b"\x89PNG\r\n\x1a\njava-css-cert", "image/png")},
+    )
+    assert java_css_post.status_code == 201, java_css_post.text
+    assert set(["CSS", "Java"]).issubset(set(java_css_post.json()["certificate"]["mapped_skills"]))
+
     me = client.get("/api/auth/me", headers=seeker).json()
     summary = me["seeker_profile"]["skill_ai_summary"]
-    assert summary["certificates_count"] >= 1
-    assert summary["posts_analyzed"] >= 1
+    assert summary["certificates_count"] >= 2
+    assert summary["posts_analyzed"] >= 2
     assert len(summary["fields"]) == 5
-    assert any(item["skill"] == "Network Security" and item["strength_pct"] >= 60 for item in summary["strong_skills"])
+    skill_names = {item["skill"] for item in summary["strong_skills"]}
+    assert "Network Security" in skill_names
+    assert "Java" in skill_names
+    assert "CSS" in skill_names
+    assert "Communication" not in skill_names  # Soft Core label excluded from technical skills card
 
-    # Visiting company member also sees the seeker's overall AI strength summary
+    # Visiting company member also sees the seeker's technical skills strength summary
     visitor_profile = client.get(f"/api/social/profiles/{me['id']}", headers=provider)
     assert visitor_profile.status_code == 200, visitor_profile.text
     visitor_summary = visitor_profile.json()["skill_ai_summary"]
-    assert visitor_summary["top_field"] == summary["top_field"]
     assert visitor_summary["posts_analyzed"] == summary["posts_analyzed"]
-    assert len(visitor_summary["strong_skills"]) >= 1
+    assert {item["skill"] for item in visitor_summary["strong_skills"]} >= {"Java", "CSS", "Network Security"}

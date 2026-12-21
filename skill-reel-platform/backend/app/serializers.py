@@ -183,6 +183,7 @@ def user_out(db: Session, user: User) -> dict:
             skills |= set(taxonomy.extract_skills(profile.resume_text or ""))
             for cert in certs:
                 skills |= set(taxonomy.normalize_skills(cert.mapped_skills_json or []))
+                skills |= set(taxonomy.extract_skills(f"{cert.title} {cert.file_name}"))
             data["seeker_profile"] = {
                 "college": profile.college,
                 "degree": profile.degree,
@@ -649,6 +650,7 @@ def public_profile_out(db: Session, user: User, viewer_id: int | None = None) ->
             skills |= set(taxonomy.extract_skills(profile.resume_text or ""))
             for cert in certs:
                 skills |= set(taxonomy.normalize_skills(cert.mapped_skills_json or []))
+                skills |= set(taxonomy.extract_skills(f"{cert.title} {cert.file_name}"))
             verified_skills = sorted(
                 {
                     skill

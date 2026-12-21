@@ -406,8 +406,8 @@ export default function SkillAIPage() {
               <SkillAISummaryCard
                 summary={aiSummary}
                 viewerRole="self"
-                title="Strongest Skills Across Resume, Certificates & Reels"
-                subtitle="Companies & visitors also see this strength breakdown at the bottom of your profile."
+                title="Technical Skills from Certificates & Resume"
+                subtitle="Technical skills like CSS, Java, Python and more — also shown at the bottom of your profile for companies."
                 compact
               />
             )}

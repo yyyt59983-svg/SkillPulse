@@ -52,11 +52,14 @@ const SKILL_ROWS: Array<[string, string]> = [
   ['Data Visualization', 'Data Analysis'], ['Data Warehousing', 'Data Analysis'],
   ['Machine Learning', 'AI/ML'], ['Deep Learning', 'AI/ML'], ['NLP', 'AI/ML'], ['Computer Vision', 'AI/ML'],
   ['PyTorch', 'AI/ML'], ['TensorFlow', 'AI/ML'], ['Scikit-learn', 'AI/ML'], ['LLMs', 'AI/ML'], ['MLOps', 'AI/ML'],
-  ['Prompt Engineering', 'AI/ML'], ['Vector Databases', 'AI/ML'],
+  ['Prompt Engineering', 'AI/ML'], ['Vector Databases', 'AI/ML'], ['Data Science', 'AI/ML'],
   ['JavaScript', 'Full-Stack'], ['TypeScript', 'Full-Stack'], ['React', 'Full-Stack'], ['Next.js', 'Full-Stack'],
   ['Node.js', 'Full-Stack'], ['Express', 'Full-Stack'], ['FastAPI', 'Full-Stack'], ['Django', 'Full-Stack'],
   ['REST APIs', 'Full-Stack'], ['GraphQL', 'Full-Stack'], ['HTML', 'Full-Stack'], ['CSS', 'Full-Stack'],
-  ['Tailwind CSS', 'Full-Stack'], ['MongoDB', 'Full-Stack'], ['Git', 'Full-Stack'], ['Testing', 'Full-Stack'],
+  ['Tailwind CSS', 'Full-Stack'], ['Bootstrap', 'Full-Stack'], ['Java', 'Full-Stack'], ['Spring Boot', 'Full-Stack'],
+  ['C', 'Full-Stack'], ['C++', 'Full-Stack'], ['C#', 'Full-Stack'], ['PHP', 'Full-Stack'], ['Go', 'Full-Stack'],
+  ['Kotlin', 'Full-Stack'], ['Angular', 'Full-Stack'], ['Vue.js', 'Full-Stack'], ['Flutter', 'Full-Stack'],
+  ['MongoDB', 'Full-Stack'], ['Git', 'Full-Stack'], ['Testing', 'Full-Stack'],
   ['Data Structures & Algorithms', 'Full-Stack'], ['System Design', 'Full-Stack'],
   ['AWS', 'Cloud/DevOps'], ['Azure', 'Cloud/DevOps'], ['GCP', 'Cloud/DevOps'], ['Docker', 'Cloud/DevOps'],
   ['Kubernetes', 'Cloud/DevOps'], ['Terraform', 'Cloud/DevOps'], ['Linux', 'Cloud/DevOps'], ['CI/CD', 'Cloud/DevOps'],
@@ -64,7 +67,7 @@ const SKILL_ROWS: Array<[string, string]> = [
   ['Cloud Computing', 'Cloud/DevOps'], ['Microservices', 'Cloud/DevOps'], ['Bash', 'Cloud/DevOps'], ['Nginx', 'Cloud/DevOps'],
   ['Network Security', 'Cybersecurity'], ['Penetration Testing', 'Cybersecurity'], ['SIEM', 'Cybersecurity'], ['SOC', 'Cybersecurity'],
   ['Incident Response', 'Cybersecurity'], ['Cryptography', 'Cybersecurity'], ['OWASP', 'Cybersecurity'], ['IAM', 'Cybersecurity'],
-  ['Risk Assessment', 'Cybersecurity'], ['Compliance', 'Cybersecurity'], ['Cloud Security', 'Cybersecurity'],
+  ['Risk Assessment', 'Cybersecurity'], ['Compliance', 'Cybersecurity'], ['Cloud Security', 'Cybersecurity'], ['Cybersecurity', 'Cybersecurity'],
   ['Communication', 'Core'], ['Problem Solving', 'Core'], ['Teamwork', 'Core'], ['Leadership', 'Core'], ['Agile', 'Core'],
 ];
 
@@ -78,7 +81,12 @@ const ALIASES: Record<string, string> = {
   reactjs: 'React', 'react.js': 'React', react: 'React',
   nextjs: 'Next.js', 'next.js': 'Next.js', nodejs: 'Node.js', 'node.js': 'Node.js',
   expressjs: 'Express', 'express.js': 'Express', fastapi: 'FastAPI', 'rest api': 'REST APIs', restful: 'REST APIs', 'rest apis': 'REST APIs',
-  html5: 'HTML', html: 'HTML', css3: 'CSS', css: 'CSS', tailwind: 'Tailwind CSS', 'tailwind css': 'Tailwind CSS',
+  html5: 'HTML', html: 'HTML', css3: 'CSS', css: 'CSS', tailwind: 'Tailwind CSS', 'tailwind css': 'Tailwind CSS', bootstrap: 'Bootstrap',
+  java: 'Java', 'core java': 'Java', 'java 17': 'Java', 'spring boot': 'Spring Boot', springboot: 'Spring Boot',
+  'c language': 'C', 'c programming': 'C', 'c/c++': 'C', 'c++': 'C++', cpp: 'C++', 'c#': 'C#', csharp: 'C#', '.net': 'C#',
+  php: 'PHP', laravel: 'PHP', golang: 'Go', kotlin: 'Kotlin', angular: 'Angular', angularjs: 'Angular',
+  vue: 'Vue.js', 'vue.js': 'Vue.js', vuejs: 'Vue.js', flutter: 'Flutter', dart: 'Flutter', 'data science': 'Data Science',
+  cybersecurity: 'Cybersecurity', 'cyber security': 'Cybersecurity', infosec: 'Cybersecurity',
   mongo: 'MongoDB', mongodb: 'MongoDB', github: 'Git', git: 'Git', gitlab: 'Git',
   dsa: 'Data Structures & Algorithms', 'data structures': 'Data Structures & Algorithms', algorithms: 'Data Structures & Algorithms',
   'data structures and algorithms': 'Data Structures & Algorithms', leetcode: 'Data Structures & Algorithms',
@@ -1793,9 +1801,10 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     const qrPayload = field(form, 'qr_payload').trim();
     const autoVerify = field(form, 'auto_verify') === 'true';
     if (!verificationUrl && /^https?:\/\//i.test(qrPayload)) verificationUrl = qrPayload;
-    const skills = formSkills(field(form, 'mapped_skills'));
-    const declarationType = field(form, 'declaration_type') || 'upload';
     const file = form.file instanceof File ? form.file : null;
+    const explicitSkills = formSkills(field(form, 'mapped_skills'));
+    const skills = explicitSkills.length > 0 ? explicitSkills : extractSkills(`${title} ${file?.name ?? ''}`);
+    const declarationType = field(form, 'declaration_type') || 'upload';
     if (title.length < 2) throw new ApiError(422, 'Certificate title is required.');
     if (!['upload', 'self_declared'].includes(declarationType)) throw new ApiError(422, "declaration_type must be 'upload' or 'self_declared'.");
     if (declarationType === 'upload' && !file && !credentialId && !verificationUrl && !qrPayload) {
@@ -2354,7 +2363,7 @@ function buildOfflineSkillAISummary(db: OfflineDB, user: OfflineUser) {
   const certCounts = new Map<string, number>();
   const verifiedSet = new Set<string>();
   for (const cert of profile.certificates) {
-    for (const skill of new Set([...cert.mapped_skills, ...extractSkills(cert.title)])) {
+    for (const skill of new Set([...cert.mapped_skills, ...extractSkills(`${cert.title} ${cert.file_name}`)])) {
       certCounts.set(skill, (certCounts.get(skill) ?? 0) + 1);
       if (cert.verified_status === 'verified') verifiedSet.add(skill);
     }
@@ -2366,23 +2375,34 @@ function buildOfflineSkillAISummary(db: OfflineDB, user: OfflineUser) {
     }
   }
   const allSkills = new Set([...claimed, ...resumeSkills, ...textSkills, ...certCounts.keys(), ...reelCounts.keys()]);
-  const strongSkills = Array.from(allSkills).sort().map((skill) => {
-    let score = 52;
-    const sources: string[] = [];
-    if (claimed.has(skill) || textSkills.has(skill)) sources.push('Profile');
-    if (resumeSkills.has(skill)) { score += 22; sources.push('Resume'); }
-    const cNum = certCounts.get(skill) ?? 0;
-    const isVer = verifiedSet.has(skill);
-    if (cNum > 0) {
-      score += (isVer ? 22 : 16) + Math.min(8, (cNum - 1) * 4);
-      sources.push(isVer ? 'Verified Certificate' : 'Certificate Post');
-    }
-    const rNum = reelCounts.get(skill) ?? 0;
-    if (rNum > 0) { score += Math.min(15, 10 + (rNum - 1) * 3); sources.push('Showcase Reel'); }
-    const dom = SKILL_ROWS.find(([name]) => name === skill)?.[1] ?? 'Full-Stack';
-    if (user.interests.includes(dom)) score += 4;
-    return { skill, domain: dom, strength_pct: Math.min(99, Math.max(45, score)), sources, verified: isVer };
-  }).sort((a, b) => b.strength_pct - a.strength_pct || Number(b.verified) - Number(a.verified) || a.skill.localeCompare(b.skill));
+  const strongSkills = Array.from(allSkills)
+    .sort()
+    .map((skill) => {
+      const dom = SKILL_ROWS.find(([name]) => name === skill)?.[1] ?? 'Full-Stack';
+      if (dom === 'Core') return null;
+      let score = 54;
+      const sources: string[] = [];
+      const cNum = certCounts.get(skill) ?? 0;
+      const isVer = verifiedSet.has(skill);
+      if (cNum > 0) {
+        score += (isVer ? 26 : 22) + Math.min(10, (cNum - 1) * 5);
+        sources.push(isVer ? 'Verified Certificate' : 'Certificate');
+      }
+      if (resumeSkills.has(skill)) {
+        score += 14;
+        sources.push('Resume');
+      }
+      const rNum = reelCounts.get(skill) ?? 0;
+      if (rNum > 0) {
+        score += Math.min(12, 8 + (rNum - 1) * 3);
+        sources.push('Showcase Reel');
+      }
+      if ((claimed.has(skill) || textSkills.has(skill)) && sources.length === 0) sources.push('Profile');
+      if (user.interests.includes(dom)) score += 3;
+      return { skill, domain: dom, strength_pct: Math.min(99, Math.max(50, score)), sources, verified: isVer };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item))
+    .sort((a, b) => b.strength_pct - a.strength_pct || Number(b.verified) - Number(a.verified) || a.skill.localeCompare(b.skill));
 
   const fields = ranker.ranking
     .map((r) => ({
@@ -2405,7 +2425,7 @@ function buildOfflineSkillAISummary(db: OfflineDB, user: OfflineUser) {
     resume_analyzed: Boolean(profile.resume_text_preview.trim()),
     total_skills: strongSkills.length,
     fields,
-    strong_skills: strongSkills.slice(0, 14),
+    strong_skills: strongSkills.slice(0, 20),
   };
 }
 
