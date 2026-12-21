@@ -1372,7 +1372,9 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     if (!file.type.startsWith('image/')) throw new ApiError(400, 'Unsupported image format. Allowed types: .png, .jpg, .jpeg, .webp, .gif.');
     if (file.size > 25 * 1024 * 1024) throw new ApiError(400, 'Image is larger than 25 MB.');
     user.avatar_url = await fileToDataUrl(file);
-    return { user: publicUser(user) };
+    const preservedCover = field(form, 'preserve_cover_url').trim();
+    if (preservedCover && !user.cover_url) user.cover_url = preservedCover;
+    return { user: publicUser(user, db) };
   }
   if (method === 'POST' && path === '/api/profile/cover') {
     const form = formObject(body);
@@ -1381,7 +1383,9 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     if (!file.type.startsWith('image/')) throw new ApiError(400, 'Unsupported image format. Allowed types: .png, .jpg, .jpeg, .webp, .gif.');
     if (file.size > 25 * 1024 * 1024) throw new ApiError(400, 'Image is larger than 25 MB.');
     user.cover_url = await fileToDataUrl(file);
-    return { user: publicUser(user) };
+    const preservedAvatar = field(form, 'preserve_avatar_url').trim();
+    if (preservedAvatar && !user.avatar_url) user.avatar_url = preservedAvatar;
+    return { user: publicUser(user, db) };
   }
   if (method === 'POST' && path === '/api/profile/provider/verify') {
     requireRole(user, 'job_provider');

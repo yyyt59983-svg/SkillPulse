@@ -284,9 +284,11 @@ export default function SeekerProfilePage() {
     setAvatarBusy(true);
     setEditError('');
     try {
+      const currentCover = profileRef.current?.cover_url || '';
       const updated = await api.profile.update({ avatar_url: '' });
-      updateUser(updated);
-      setProfile(updated);
+      const merged = !updated.cover_url && currentCover ? { ...updated, cover_url: currentCover } : updated;
+      updateUser(merged);
+      setProfile(merged);
       setBanner({ tone: 'info', text: 'Profile photo removed.' });
     } catch (err) {
       const text = errorMessage(err, 'Could not remove your profile photo.');
@@ -434,17 +436,17 @@ export default function SeekerProfilePage() {
           busy={cover.busy}
           onUploadClick={cover.openPicker}
           onRemoveClick={() => void cover.removeCover()}
-          className="h-28 sm:h-32"
+          className="h-32 sm:h-40"
         />
         <div className="px-4 pb-4 sm:px-6 sm:pb-6">
-          <div className="-mt-12 flex flex-wrap items-end justify-between gap-4">
+          <div className="-mt-12 flex flex-wrap items-end justify-between gap-4 sm:-mt-14">
             <div className="relative z-10">
-              <Avatar name={profile.name} src={profile.avatar_url ? mediaUrl(profile.avatar_url) : undefined} size="xl" className="rounded-2xl border-4 border-white shadow-card" />
+              <Avatar name={profile.name} src={profile.avatar_url ? mediaUrl(profile.avatar_url) : undefined} size="xl" className="rounded-2xl border-4 border-white shadow-card dark:border-slate-900" />
               <button
                 type="button"
                 onClick={() => avatarInputRef.current?.click()}
                 disabled={avatarBusy}
-                className="absolute -bottom-1 -right-1 inline-flex h-8 w-8 items-center justify-center rounded-xl border-2 border-white bg-ink text-white shadow-card transition hover:bg-slate-800 disabled:opacity-60"
+                className="absolute -bottom-1 -right-1 inline-flex h-8 w-8 items-center justify-center rounded-xl border-2 border-white bg-ink text-white shadow-card transition hover:bg-slate-800 disabled:opacity-60 dark:border-slate-900"
                 aria-label="Change profile photo"
                 title="Change profile photo"
               >

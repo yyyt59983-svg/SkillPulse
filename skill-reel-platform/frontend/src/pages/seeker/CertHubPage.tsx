@@ -476,7 +476,7 @@ export default function CertHubPage() {
                 ]),
               );
               return (
-                <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs text-indigo-950">
+                <div className="rounded-2xl border border-indigo-200 bg-slate-50 p-3.5 text-xs text-ink dark:border-indigo-500/40">
                   {certAnalyzing ? (
                     <div className="flex items-center gap-2 py-1">
                       <Spinner label="Scanning certificate details & computing Skill AI boost…" />
@@ -484,21 +484,21 @@ export default function CertHubPage() {
                   ) : certAnalysis ? (
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 font-bold">
-                          <Sparkles className="h-4 w-4 text-indigo-600" />
+                        <span className="inline-flex items-center gap-1.5 font-bold text-ink">
+                          <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-300" />
                           Skill AI Strength Preview · Ready to boost profile
                         </span>
-                        <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-extrabold text-indigo-800 shadow-sm">
+                        <span className="chip font-extrabold text-indigo-700 dark:text-indigo-200">
                           {detectedSkills.length > 0 ? `${detectedSkills.length} skill${detectedSkills.length === 1 ? '' : 's'} detected` : 'Updates Profile AI'}
                         </span>
                       </div>
-                      <p className="leading-relaxed opacity-90">
+                      <p className="leading-relaxed text-ink-soft">
                         Uploaded certificates automatically extract technical skills (like CSS, Java, Python, SQL) and display your skill strength percentages at the bottom of your profile.
                       </p>
                       {detectedSkills.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
                           {detectedSkills.map((skill) => (
-                            <span key={skill} className="rounded-full border border-indigo-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
+                            <span key={skill} className="chip text-[11px] font-semibold text-ink">
                               + {skill}
                             </span>
                           ))}

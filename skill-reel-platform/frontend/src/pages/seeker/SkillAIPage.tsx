@@ -340,9 +340,9 @@ export default function SkillAIPage() {
                   </div>
                 </div>
                 {topField && (
-                  <div className="rounded-2xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-right">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Recommended track</p>
-                    <p className="font-display text-sm font-extrabold text-indigo-950">
+                  <div className="rounded-2xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-right dark:border-indigo-500/40 dark:bg-indigo-950/60">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">Recommended track</p>
+                    <p className="font-display text-sm font-extrabold text-indigo-950 dark:text-indigo-100">
                       {topField.domain} · {Math.round(topField.readiness_pct ?? topField.probability)}%
                     </p>
                   </div>
@@ -361,7 +361,9 @@ export default function SkillAIPage() {
                       key={row.domain}
                       className={cx(
                         'rounded-2xl border p-3.5 transition',
-                        idx === 0 ? 'border-indigo-200 bg-indigo-50/30 shadow-sm' : 'border-slate-200 bg-white',
+                        idx === 0
+                          ? 'border-indigo-300 bg-slate-50/80 shadow-sm dark:border-indigo-500/50'
+                          : 'border-slate-200 bg-white',
                       )}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -391,7 +393,7 @@ export default function SkillAIPage() {
                         </p>
                         {missing.length > 0 && (
                           <p className="text-ink-soft">
-                            <strong className="text-rose-700">Skill gap:</strong>{' '}
+                            <strong className="text-rose-700 dark:text-rose-400">Skill gap:</strong>{' '}
                             {missing.slice(0, 4).join(', ')}
                           </p>
                         )}

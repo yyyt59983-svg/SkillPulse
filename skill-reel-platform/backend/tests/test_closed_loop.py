@@ -767,3 +767,36 @@ def test_resume_field_readiness_and_profile_skill_ai_summary(client):
     visitor_summary = visitor_profile.json()["skill_ai_summary"]
     assert visitor_summary["posts_analyzed"] == summary["posts_analyzed"]
     assert {item["skill"] for item in visitor_summary["strong_skills"]} >= {"Java", "CSS", "Network Security"}
+
+
+def test_profile_avatar_then_cover_upload_preserves_both(client):
+    seeker = login(client, "aarav@skillpulse.dev")
+    avatar_res = client.post(
+        "/api/profile/avatar",
+        headers=seeker,
+        files={"file": ("dp.png", b"\x89PNG\r\n\x1a\ndp-image-bytes", "image/png")},
+    )
+    assert avatar_res.status_code == 200, avatar_res.text
+    saved_avatar = avatar_res.json()["user"]["avatar_url"]
+    assert saved_avatar
+
+    cover_res = client.post(
+        "/api/profile/cover",
+        headers=seeker,
+        data={"preserve_avatar_url": saved_avatar},
+        files={"file": ("cover.png", b"\x89PNG\r\n\x1a\ncover-image-bytes", "image/png")},
+    )
+    assert cover_res.status_code == 200, cover_res.text
+    user_after_cover = cover_res.json()["user"]
+    assert user_after_cover["avatar_url"] == saved_avatar
+    assert user_after_cover["cover_url"]
+
+    avatar_again = client.post(
+        "/api/profile/avatar",
+        headers=seeker,
+        data={"preserve_cover_url": user_after_cover["cover_url"]},
+        files={"file": ("dp2.png", b"\x89PNG\r\n\x1a\ndp2-image-bytes", "image/png")},
+    )
+    assert avatar_again.status_code == 200, avatar_again.text
+    assert avatar_again.json()["user"]["cover_url"] == user_after_cover["cover_url"]
+    assert avatar_again.json()["user"]["avatar_url"] != saved_avatar

@@ -4,6 +4,43 @@ import { ApiError } from '../lib/errors';
 import type { AuthResponse, RegisterPayload, User } from '../types';
 
 export const AUTH_USER_KEY = 'skillpulse_auth_user';
+const MEDIA_CACHE_PREFIX = 'skillpulse_profile_media_';
+
+interface CachedMedia {
+  avatar_url?: string;
+  cover_url?: string;
+}
+
+function readCachedMedia(userId: number): CachedMedia {
+  try {
+    const raw = localStorage.getItem(`${MEDIA_CACHE_PREFIX}${userId}`);
+    return raw ? (JSON.parse(raw) as CachedMedia) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeCachedMedia(userId: number, patch: CachedMedia, replaceEmpty = false): void {
+  try {
+    const prev = readCachedMedia(userId);
+    const next: CachedMedia = {
+      avatar_url: replaceEmpty && patch.avatar_url !== undefined ? patch.avatar_url : patch.avatar_url || prev.avatar_url || '',
+      cover_url: replaceEmpty && patch.cover_url !== undefined ? patch.cover_url : patch.cover_url || prev.cover_url || '',
+    };
+    localStorage.setItem(`${MEDIA_CACHE_PREFIX}${userId}`, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota restrictions.
+  }
+}
+
+function mergeCachedMedia(next: User): User {
+  const cached = readCachedMedia(next.id);
+  const avatar = next.avatar_url || cached.avatar_url || '';
+  const cover = next.cover_url || cached.cover_url || '';
+  writeCachedMedia(next.id, { avatar_url: avatar, cover_url: cover });
+  if (avatar === next.avatar_url && cover === (next.cover_url || '')) return next;
+  return { ...next, avatar_url: avatar, cover_url: cover };
+}
 
 function persistUserSnapshot(next: User | null): void {
   try {
@@ -75,7 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const token = localStorage.getItem(TOKEN_KEY);
       if (token) {
         try {
-          const me = await api.auth.me();
+          const me = mergeCachedMedia(await api.auth.me());
           persistUserSnapshot(me);
           if (active) setUser(me);
         } catch (err) {
@@ -100,11 +137,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const adopt = useCallback((response: AuthResponse): User => {
+    const normalized = mergeCachedMedia(response.user);
     localStorage.setItem(TOKEN_KEY, response.access_token);
-    persistUserSnapshot(response.user);
-    setUser(response.user);
+    persistUserSnapshot(normalized);
+    setUser(normalized);
     setMode(getConnectionMode());
-    return response.user;
+    return normalized;
   }, []);
 
   const login = useCallback(async (email: string, password: string) => adopt(await api.auth.login(email, password)), [adopt]);
@@ -149,7 +187,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshUser = useCallback(async () => {
     if (!localStorage.getItem(TOKEN_KEY)) return null;
     try {
-      const me = await api.auth.me();
+      const me = mergeCachedMedia(await api.auth.me());
       persistUserSnapshot(me);
       setUser(me);
       return me;
@@ -159,6 +197,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const updateUser = useCallback((next: User) => {
+    writeCachedMedia(next.id, { avatar_url: next.avatar_url ?? '', cover_url: next.cover_url ?? '' }, true);
     persistUserSnapshot(next);
     setUser(next);
   }, []);

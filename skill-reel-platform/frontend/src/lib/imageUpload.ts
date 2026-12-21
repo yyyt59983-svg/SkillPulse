@@ -5,8 +5,9 @@ const ALLOWED_IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i;
 type ImageKind = 'avatar' | 'cover';
 
 const DIMENSIONS: Record<ImageKind, { maxW: number; maxH: number; maxTargetBytes: number }> = {
-  avatar: { maxW: 900, maxH: 900, maxTargetBytes: 1_200_000 },
-  cover: { maxW: 1920, maxH: 1080, maxTargetBytes: 1_500_000 },
+  // Keep optimized payloads well under Starlette's 1 MB multipart field limit so both DP & cover persist safely across serverless containers.
+  avatar: { maxW: 720, maxH: 720, maxTargetBytes: 420_000 },
+  cover: { maxW: 1600, maxH: 720, maxTargetBytes: 620_000 },
 };
 
 function loadHtmlImage(file: Blob): Promise<HTMLImageElement> {

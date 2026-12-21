@@ -125,8 +125,9 @@ async def upload_avatar(
     """Store a profile photo and preserve any existing cover URL across stateless serverless containers."""
     new_avatar = await _save_profile_image(file, "avatars", MAX_PROFILE_IMAGE_MB)
     current_user.avatar_url = new_avatar
-    if preserve_cover_url.strip() and not (current_user.cover_url or "").strip():
-        current_user.cover_url = preserve_cover_url.strip()
+    preserved_cover = preserve_cover_url.strip()
+    if preserved_cover and (not (current_user.cover_url or "").strip() or IS_VERCEL):
+        current_user.cover_url = preserved_cover
     db.commit()
     db.refresh(current_user)
     return {"user": user_out(db, current_user)}
@@ -142,8 +143,9 @@ async def upload_cover(
     """Store a background cover image and preserve any existing profile DP across stateless serverless containers."""
     new_cover = await _save_profile_image(file, "covers", MAX_PROFILE_IMAGE_MB)
     current_user.cover_url = new_cover
-    if preserve_avatar_url.strip() and not (current_user.avatar_url or "").strip():
-        current_user.avatar_url = preserve_avatar_url.strip()
+    preserved_avatar = preserve_avatar_url.strip()
+    if preserved_avatar and (not (current_user.avatar_url or "").strip() or IS_VERCEL):
+        current_user.avatar_url = preserved_avatar
     db.commit()
     db.refresh(current_user)
     return {"user": user_out(db, current_user)}
