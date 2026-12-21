@@ -898,9 +898,70 @@ def test_certificate_verify_with_qr_or_link_without_credential_id(client, monkey
     assert verify_res.json()["certificate"]["verification_url"] == "https://coursera.org/verify/XYZ987"
 
 
+def test_large_avatar_and_cover_image_uploads(client: TestClient):
+    reg = _register_gmail(client, "bigimg.user@gmail.com", password="BigImg@2026", phone="+919822220011")
+    assert reg.status_code == 201, reg.text
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    # Previously rejected > 2 MB avatar and > 5 MB cover; now accepted cleanly up to 25 MB.
+    big_avatar = b"\x89PNG\r\n\x1a\n" + (b"A" * (3 * 1024 * 1024))
+    avatar_res = client.post(
+        "/api/profile/avatar",
+        headers=headers,
+        files={"file": ("avatar-3mb.png", big_avatar, "image/png")},
+    )
+    assert avatar_res.status_code == 200, avatar_res.text
+    assert avatar_res.json()["user"]["avatar_url"]
+
+    big_cover = b"\xff\xd8\xff\xe0" + (b"C" * (6 * 1024 * 1024))
+    cover_res = client.post(
+        "/api/profile/cover",
+        headers=headers,
+        files={"file": ("cover-6mb.jpg", big_cover, "image/jpeg")},
+    )
+    assert cover_res.status_code == 200, cover_res.text
+    assert cover_res.json()["user"]["cover_url"]
 
 
+def test_vercel_ephemeral_session_cross_container_persistence(client: TestClient, monkeypatch):
+    import app.deps as deps
+    from app.database import SessionLocal
+    from app.models import AuthSession, SeekerProfile, User
+    from app.security import create_access_token
 
+    monkeypatch.setattr(deps, "IS_VERCEL", True)
+    token, _, _ = create_access_token(
+        user_id=9876,
+        role="job_seeker",
+        token_version=1,
+        email="cold.container@gmail.com",
+        name="Cold Container User",
+    )
+    headers = {"Authorization": f"Bearer {token}"}
 
+    # Simulates landing on a fresh Vercel /tmp container that never saw the login/register request.
+    me = client.get("/api/auth/me", headers=headers)
+    assert me.status_code == 200, me.text
+    assert me.json()["email"] == "cold.container@gmail.com"
+    assert me.json()["name"] == "Cold Container User"
 
+    # Explicit local logout still revokes that session token if recorded in the container DB.
+    from datetime import timedelta
+
+    with SessionLocal() as db:
+        user = db.get(User, me.json()["id"])
+        assert user is not None
+        assert db.get(SeekerProfile, user.id) is not None
+        payload = deps.decode_access_token(token)
+        db.add(
+            AuthSession(
+                jti=payload["jti"],
+                user_id=user.id,
+                expires_at=deps.as_utc(user.created_at) + timedelta(minutes=30),
+            )
+        )
+        db.commit()
+    out = client.post("/api/auth/logout", headers=headers)
+    assert out.status_code == 200
+    assert client.get("/api/auth/me", headers=headers).status_code == 401
 

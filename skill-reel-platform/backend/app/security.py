@@ -140,11 +140,13 @@ def create_access_token(
     role: str,
     token_version: int = 1,
     jti: str | None = None,
+    email: str = "",
+    name: str = "",
 ) -> tuple[str, str, datetime]:
     now = datetime.now(timezone.utc)
     token_jti = jti or secrets.token_hex(16)
     expires_at = now + timedelta(minutes=settings.access_token_expire_minutes)
-    payload = {
+    payload: dict[str, str | int] = {
         "sub": str(user_id),
         "role": role,
         "tv": token_version,
@@ -152,6 +154,10 @@ def create_access_token(
         "iat": int(now.timestamp()),
         "exp": int(expires_at.timestamp()),
     }
+    if email:
+        payload["email"] = email
+    if name:
+        payload["name"] = name
     encoded = jwt.encode(payload, settings.secret_key, algorithm="HS256")
     return encoded, token_jti, expires_at
 
@@ -218,7 +224,13 @@ def issue_session_token(db: Session, user, request: Request | None = None) -> st
     """Create a stateful AuthSession row and return its signed JWT."""
     from .models import AuthSession
 
-    token, jti, expires_at = create_access_token(user.id, user.role, token_version=user.token_version)
+    token, jti, expires_at = create_access_token(
+        user.id,
+        user.role,
+        token_version=user.token_version,
+        email=user.email,
+        name=user.name,
+    )
     ua = (request.headers.get("user-agent", "") if request else "")[:300]
     db.add(
         AuthSession(

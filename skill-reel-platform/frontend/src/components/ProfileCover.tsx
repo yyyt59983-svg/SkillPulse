@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { api, mediaUrl } from '../lib/api';
 import { errorMessage } from '../lib/errors';
 import { cx } from '../lib/format';
+import { prepareImageUpload } from '../lib/imageUpload';
 import type { User } from '../types';
 import { Spinner } from './ui';
 
@@ -20,18 +21,11 @@ export function useCoverUpload({ onSuccess, onError }: UseCoverActionsArgs) {
 
   const uploadCover = async (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      onError('Choose an image file (PNG, JPG or WebP).');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      onError('Background image must be 5 MB or smaller.');
-      return;
-    }
     setBusy(true);
     try {
+      const prepared = await prepareImageUpload(file, 'cover');
       const form = new FormData();
-      form.append('file', file);
+      form.append('file', prepared);
       const result = await api.profile.uploadCover(form);
       onSuccess(result.user, 'Background cover updated.', 'success');
     } catch (err) {
@@ -58,7 +52,7 @@ export function useCoverUpload({ onSuccess, onError }: UseCoverActionsArgs) {
     <input
       ref={inputRef}
       type="file"
-      accept="image/png,image/jpeg,image/webp,image/gif"
+      accept="image/*"
       className="hidden"
       onChange={(event) => void uploadCover(event.target.files?.[0])}
     />
@@ -160,7 +154,7 @@ export function ProfileCoverModalRow({ coverUrl, busy, onUploadClick, onRemoveCl
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-ink">Background cover</p>
-        <p className="text-xs text-ink-soft">PNG, JPG or WebP up to 5 MB.</p>
+        <p className="text-xs text-ink-soft">PNG, JPG, WebP or GIF up to 25 MB (auto-optimized).</p>
       </div>
       <div className="flex gap-2">
         <button type="button" className="btn-secondary btn-sm" onClick={onUploadClick} disabled={busy}>

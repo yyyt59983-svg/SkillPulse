@@ -1,9 +1,13 @@
+import base64
 from datetime import datetime, timezone
+import mimetypes
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..config import IS_VERCEL
 from ..database import get_db
 from ..deps import get_current_user, provider_only, seeker_only
 from ..models import (
@@ -23,7 +27,8 @@ from ..services.feedback import sync_after_closed_loop_event, tracked_job_ids
 from ..services.storage import read_upload, save_bytes
 
 router = APIRouter(prefix="/api/profile", tags=["Profiles"])
-AVATAR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+AVATAR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".avif"}
+MAX_PROFILE_IMAGE_MB = 25
 
 
 def _set_interests(db: Session, user_id: int, values: list[str]) -> list[str]:
@@ -92,13 +97,20 @@ def update_my_profile(
 
 
 async def _save_profile_image(file: UploadFile, folder: str, max_mb: int) -> str:
-    """Validate and save a profile image upload, returning its public URL."""
+    """Validate and save a profile image upload, returning its public URL or inline data URI on Vercel."""
     try:
         data, filename = await read_upload(file, AVATAR_EXTENSIONS, "image")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if len(data) > max_mb * 1024 * 1024:
         raise HTTPException(status_code=400, detail=f"Image is larger than {max_mb} MB.")
+    if IS_VERCEL and len(data) <= 3_500_000:
+        suffix = Path(filename).suffix.lower()
+        mime = mimetypes.types_map.get(suffix) or file.content_type or "image/jpeg"
+        if not mime.startswith("image/"):
+            mime = "image/jpeg"
+        encoded = base64.b64encode(data).decode("ascii")
+        return f"data:{mime};base64,{encoded}"
     public_url, _ = save_bytes(folder, filename, data)
     return public_url
 
@@ -110,7 +122,7 @@ async def upload_avatar(
     db: Session = Depends(get_db),
 ):
     """Store a profile photo under uploads/avatars and save its URL on the user."""
-    current_user.avatar_url = await _save_profile_image(file, "avatars", 2)
+    current_user.avatar_url = await _save_profile_image(file, "avatars", MAX_PROFILE_IMAGE_MB)
     db.commit()
     db.refresh(current_user)
     return {"user": user_out(db, current_user)}
@@ -123,7 +135,7 @@ async def upload_cover(
     db: Session = Depends(get_db),
 ):
     """Store a profile background cover image under uploads/covers and save its URL on the user."""
-    current_user.cover_url = await _save_profile_image(file, "covers", 5)
+    current_user.cover_url = await _save_profile_image(file, "covers", MAX_PROFILE_IMAGE_MB)
     db.commit()
     db.refresh(current_user)
     return {"user": user_out(db, current_user)}

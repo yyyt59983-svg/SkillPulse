@@ -119,17 +119,23 @@ async function request<T>(method: string, path: string, options: RequestOptions 
   try {
     const response = await fetch(`${API_BASE}${path}`, { method, headers, body: fetchBody, signal: controller.signal });
     const contentType = response.headers.get('content-type') || '';
-    if (response.status !== 204 && !contentType.includes('application/json')) {
+    if (response.status !== 204 && response.ok && !contentType.includes('application/json')) {
       throw new Error('Static host returned non-JSON response.');
     }
     if (!response.ok) {
       let payload: unknown = null;
-      try {
-        payload = await response.json();
-      } catch {
-        // The body was not JSON; keep the fallback message.
+      if (contentType.includes('application/json')) {
+        try {
+          payload = await response.json();
+        } catch {
+          // The body was not JSON; keep the fallback message.
+        }
       }
-      throw new ApiError(response.status, errorDetail(payload, `Request failed with status ${response.status}.`));
+      const fallback =
+        response.status === 413
+          ? 'File is too large for serverless upload. Try a smaller image.'
+          : `Request failed with status ${response.status}.`;
+      throw new ApiError(response.status, errorDetail(payload, fallback));
     }
     setConnectionMode('live');
     if (response.status === 204) return undefined as T;

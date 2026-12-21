@@ -1,6 +1,27 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, getConnectionMode, TOKEN_KEY, type ConnectionMode } from '../lib/api';
+import { ApiError } from '../lib/errors';
 import type { AuthResponse, RegisterPayload, User } from '../types';
+
+export const AUTH_USER_KEY = 'skillpulse_auth_user';
+
+function persistUserSnapshot(next: User | null): void {
+  try {
+    if (next) localStorage.setItem(AUTH_USER_KEY, JSON.stringify(next));
+    else localStorage.removeItem(AUTH_USER_KEY);
+  } catch {
+    // Ignore storage quota / privacy mode restrictions.
+  }
+}
+
+function readUserSnapshot(): User | null {
+  try {
+    const raw = localStorage.getItem(AUTH_USER_KEY);
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    return null;
+  }
+}
 
 interface AuthContextValue {
   user: User | null;
@@ -54,9 +75,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (token) {
         try {
           const me = await api.auth.me();
+          persistUserSnapshot(me);
           if (active) setUser(me);
-        } catch {
-          localStorage.removeItem(TOKEN_KEY);
+        } catch (err) {
+          if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+            localStorage.removeItem(TOKEN_KEY);
+            persistUserSnapshot(null);
+          } else {
+            const cached = readUserSnapshot();
+            if (active && cached) setUser(cached);
+          }
         }
       }
       if (active) {
@@ -72,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const adopt = useCallback((response: AuthResponse): User => {
     localStorage.setItem(TOKEN_KEY, response.access_token);
+    persistUserSnapshot(response.user);
     setUser(response.user);
     setMode(getConnectionMode());
     return response.user;
@@ -111,6 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     void api.auth.logout().catch(() => undefined);
     localStorage.removeItem(TOKEN_KEY);
+    persistUserSnapshot(null);
     setUser(null);
   }, []);
 
@@ -118,14 +148,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!localStorage.getItem(TOKEN_KEY)) return null;
     try {
       const me = await api.auth.me();
+      persistUserSnapshot(me);
       setUser(me);
       return me;
     } catch {
-      return null;
+      return readUserSnapshot();
     }
   }, []);
 
-  const updateUser = useCallback((next: User) => setUser(next), []);
+  const updateUser = useCallback((next: User) => {
+    persistUserSnapshot(next);
+    setUser(next);
+  }, []);
 
   const adoptToken = useCallback((token: string) => {
     if (token) localStorage.setItem(TOKEN_KEY, token);

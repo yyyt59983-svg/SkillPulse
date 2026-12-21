@@ -523,7 +523,30 @@ function offlineMaskPhone(phone: string): string {
 
 function requireUser(db: OfflineDB, token: string | null): OfflineUser {
   const id = tokenUserId(token);
-  const user = db.users.find((row) => row.id === id);
+  let user = id ? db.users.find((row) => row.id === id) : undefined;
+  if (!user && token && typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem('skillpulse_auth_user');
+      const snap = raw ? (JSON.parse(raw) as User) : null;
+      if (snap && (snap.id === id || !id)) {
+        const byEmail = db.users.find((row) => row.email === snap.email.toLowerCase());
+        if (byEmail) {
+          user = byEmail;
+        } else {
+          const hydrated: OfflineUser = {
+            ...snap,
+            id: id || snap.id || nextId(db.users),
+            password: '',
+          };
+          db.users.push(hydrated);
+          saveDb(db);
+          user = hydrated;
+        }
+      }
+    } catch {
+      // Ignore storage errors and fall through to 401.
+    }
+  }
   if (!user) throw new ApiError(401, 'Sign in to continue.');
   return user;
 }
@@ -1302,7 +1325,7 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     const file = form.file;
     if (!(file instanceof File)) throw new ApiError(422, 'Choose an image file.');
     if (!file.type.startsWith('image/')) throw new ApiError(400, 'Unsupported image format. Allowed types: .png, .jpg, .jpeg, .webp, .gif.');
-    if (file.size > 2 * 1024 * 1024) throw new ApiError(400, 'Image is larger than 2 MB.');
+    if (file.size > 25 * 1024 * 1024) throw new ApiError(400, 'Image is larger than 25 MB.');
     user.avatar_url = await fileToDataUrl(file);
     return { user: publicUser(user) };
   }
@@ -1311,7 +1334,7 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     const file = form.file;
     if (!(file instanceof File)) throw new ApiError(422, 'Choose an image file.');
     if (!file.type.startsWith('image/')) throw new ApiError(400, 'Unsupported image format. Allowed types: .png, .jpg, .jpeg, .webp, .gif.');
-    if (file.size > 5 * 1024 * 1024) throw new ApiError(400, 'Image is larger than 5 MB.');
+    if (file.size > 25 * 1024 * 1024) throw new ApiError(400, 'Image is larger than 25 MB.');
     user.cover_url = await fileToDataUrl(file);
     return { user: publicUser(user) };
   }

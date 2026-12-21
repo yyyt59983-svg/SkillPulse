@@ -19,6 +19,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   TrendingUp,
   Users,
   Video,
@@ -44,6 +45,7 @@ import { useAuth } from '../../context/AuthContext';
 import { api, mediaUrl } from '../../lib/api';
 import { errorMessage } from '../../lib/errors';
 import { compactNumber, cx, domainStyle, formatDate } from '../../lib/format';
+import { prepareImageUpload } from '../../lib/imageUpload';
 import type { ApplicationStatus, Meta, ProviderAnalytics, User } from '../../types';
 
 const FALLBACK_DOMAINS = ['Cybersecurity', 'Data Analysis', 'Full-Stack', 'AI/ML', 'Cloud/DevOps'];
@@ -87,6 +89,8 @@ export default function ProviderProfilePage() {
   const [editError, setEditError] = useState('');
   const [saving, setSaving] = useState(false);
   const [showAllReels, setShowAllReels] = useState(false);
+  const [deleteReelTarget, setDeleteReelTarget] = useState<{ id: number; caption: string } | null>(null);
+  const [deletingReel, setDeletingReel] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
 
@@ -169,13 +173,12 @@ export default function ProviderProfilePage() {
       setBanner({ tone: 'error', text });
       if (editOpen) setEditError(text);
     };
-    if (!file.type.startsWith('image/')) return fail('Choose an image file (PNG, JPG or WebP).');
-    if (file.size > 2 * 1024 * 1024) return fail('Company logo must be 2 MB or smaller.');
     setAvatarBusy(true);
     setEditError('');
     try {
+      const prepared = await prepareImageUpload(file, 'avatar');
       const form = new FormData();
-      form.append('file', file);
+      form.append('file', prepared);
       const result = await api.profile.uploadAvatar(form);
       updateUser(result.user);
       setProfile(result.user);
@@ -253,6 +256,24 @@ export default function ProviderProfilePage() {
     }
   };
 
+  const confirmDeleteReel = async () => {
+    if (!deleteReelTarget) return;
+    setDeletingReel(true);
+    setBanner(null);
+    try {
+      await api.reels.remove(deleteReelTarget.id);
+      setDeleteReelTarget(null);
+      setBanner({ tone: 'info', text: 'Reel deleted from your company profile and feed.' });
+      await reloadAnalytics();
+      const fresh = await refreshUser();
+      if (fresh) setProfile(fresh);
+    } catch (err) {
+      setBanner({ tone: 'error', text: errorMessage(err, 'Could not delete this reel.') });
+    } finally {
+      setDeletingReel(false);
+    }
+  };
+
   const totalsForCards = totals ?? { views: 0, likes: 0, quick_applies: 0, conversion_pct: 0, applicants: 0, reels: 0, jobs: 0, open_jobs: 0, comments: 0, shares: 0, avg_engagement_pct: 0 };
 
   return (
@@ -263,7 +284,7 @@ export default function ProviderProfilePage() {
       <input
         ref={avatarInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif"
+        accept="image/*"
         className="hidden"
         onChange={(event) => void changeAvatar(event.target.files?.[0])}
       />
@@ -447,7 +468,8 @@ export default function ProviderProfilePage() {
                     <th className="pb-2.5 pr-4 text-right font-bold">Comments</th>
                     <th className="pb-2.5 pr-4 text-right font-bold">Shares</th>
                     <th className="pb-2.5 pr-4 text-right font-bold">Quick Applies</th>
-                    <th className="pb-2.5 text-right font-bold">Conversion</th>
+                    <th className="pb-2.5 pr-4 text-right font-bold">Conversion</th>
+                    <th className="pb-2.5 text-right font-bold">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -462,7 +484,18 @@ export default function ProviderProfilePage() {
                       <td className="py-3.5 pr-4 text-right tabular-nums text-ink-soft">{reel.comments}</td>
                       <td className="py-3.5 pr-4 text-right tabular-nums text-ink-soft">{reel.shares}</td>
                       <td className="py-3.5 pr-4 text-right font-semibold tabular-nums text-ink">{reel.quick_applies}</td>
-                      <td className="py-3.5 text-right"><span className={cx('inline-flex rounded-full px-2.5 py-1 text-xs font-bold tabular-nums', reel.conversion_pct > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-cloud text-ink-soft')}>{reel.conversion_pct.toFixed(2)}%</span></td>
+                      <td className="py-3.5 pr-4 text-right"><span className={cx('inline-flex rounded-full px-2.5 py-1 text-xs font-bold tabular-nums', reel.conversion_pct > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-cloud text-ink-soft')}>{reel.conversion_pct.toFixed(2)}%</span></td>
+                      <td className="py-3.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setDeleteReelTarget({ id: reel.reel_id, caption: reel.caption })}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-ink-soft transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                          aria-label={`Delete reel ${reel.caption}`}
+                          title="Delete reel"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -471,8 +504,21 @@ export default function ProviderProfilePage() {
             <div className="space-y-3 md:hidden">
               {(showAllReels ? analytics.reels : analytics.reels.slice(0, 1)).map((reel) => (
                 <div key={reel.reel_id} className="rounded-2xl border border-ink/[0.07] p-4">
-                  <p className="text-sm font-semibold leading-snug text-ink">{reel.caption}</p>
-                  <p className="mt-1 text-[11px] text-ink-soft">{reel.domain_tag} · {formatDate(reel.created_at)}</p>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold leading-snug text-ink">{reel.caption}</p>
+                      <p className="mt-1 text-[11px] text-ink-soft">{reel.domain_tag} · {formatDate(reel.created_at)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteReelTarget({ id: reel.reel_id, caption: reel.caption })}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-ink-soft transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                      aria-label={`Delete reel ${reel.caption}`}
+                      title="Delete reel"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                   <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
                     <div className="rounded-xl bg-cloud/60 p-2"><p className="font-display text-base font-extrabold text-ink">{compactNumber(reel.views)}</p><p className="text-[9px] font-bold uppercase tracking-wide text-ink-soft/65">Views</p></div>
                     <div className="rounded-xl bg-cloud/60 p-2"><p className="font-display text-base font-extrabold text-ink">{reel.quick_applies}</p><p className="text-[9px] font-bold uppercase tracking-wide text-ink-soft/65">Quick Apply</p></div>
@@ -506,7 +552,7 @@ export default function ProviderProfilePage() {
               <Avatar name={provider.company_name} src={profile.avatar_url ? mediaUrl(profile.avatar_url) : undefined} size="lg" />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-ink">Company logo</p>
-                <p className="text-xs text-ink-soft">PNG, JPG or WebP up to 2 MB.</p>
+                <p className="text-xs text-ink-soft">PNG, JPG, WebP or GIF up to 25 MB (auto-optimized).</p>
               </div>
               <div className="flex gap-2">
                 <button type="button" className="btn-secondary btn-sm" onClick={() => avatarInputRef.current?.click()} disabled={avatarBusy}>
@@ -586,6 +632,26 @@ export default function ProviderProfilePage() {
         onClose={() => setScannerOpen(false)}
         onProfileFound={(id) => navigate(`/app/profile/${id}`)}
       />
+
+      <Modal
+        open={Boolean(deleteReelTarget)}
+        onClose={() => setDeleteReelTarget(null)}
+        title="Delete this reel?"
+        subtitle="It will be removed from the feed and your company profile."
+        size="sm"
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setDeleteReelTarget(null)}>
+              Keep reel
+            </button>
+            <button type="button" className="btn-danger" disabled={deletingReel} onClick={() => void confirmDeleteReel()}>
+              {deletingReel ? 'Deleting…' : 'Delete reel'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-ink-soft">{deleteReelTarget?.caption}</p>
+      </Modal>
     </div>
   );
 }

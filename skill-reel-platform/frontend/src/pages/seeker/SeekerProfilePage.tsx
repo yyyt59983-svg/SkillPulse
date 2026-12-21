@@ -24,6 +24,7 @@ import {
   ScanLine,
   Sparkles,
   Target,
+  Trash2,
   Upload,
   Video,
   X,
@@ -51,6 +52,7 @@ import { useAuth } from '../../context/AuthContext';
 import { api, mediaUrl } from '../../lib/api';
 import { errorMessage } from '../../lib/errors';
 import { cx, domainStyle, formatDate, timeAgo } from '../../lib/format';
+import { prepareImageUpload } from '../../lib/imageUpload';
 import type { Application, Meta, ScoreBreakdown as Breakdown, User } from '../../types';
 
 const FALLBACK_DOMAINS = ['Cybersecurity', 'Data Analysis', 'Full-Stack', 'AI/ML', 'Cloud/DevOps'];
@@ -114,6 +116,8 @@ export default function SeekerProfilePage() {
   const [rejError, setRejError] = useState('');
   const [rejBusy, setRejBusy] = useState(false);
   const [showAllUploads, setShowAllUploads] = useState(false);
+  const [confirmDeleteUpload, setConfirmDeleteUpload] = useState<{ kind: 'cert' | 'showcase'; id: number; title: string } | null>(null);
+  const [deletingUpload, setDeletingUpload] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [copiedProfileLink, setCopiedProfileLink] = useState(false);
@@ -214,13 +218,12 @@ export default function SeekerProfilePage() {
       setBanner({ tone: 'error', text });
       if (editOpen) setEditError(text);
     };
-    if (!file.type.startsWith('image/')) return fail('Choose an image file (PNG, JPG or WebP).');
-    if (file.size > 2 * 1024 * 1024) return fail('Profile photo must be 2 MB or smaller.');
     setAvatarBusy(true);
     setEditError('');
     try {
+      const prepared = await prepareImageUpload(file, 'avatar');
       const form = new FormData();
-      form.append('file', file);
+      form.append('file', prepared);
       const result = await api.profile.uploadAvatar(form);
       updateUser(result.user);
       setProfile(result.user);
@@ -308,6 +311,29 @@ export default function SeekerProfilePage() {
     }
   };
 
+  const confirmDeleteUploadAction = async () => {
+    if (!confirmDeleteUpload) return;
+    setDeletingUpload(true);
+    setBanner(null);
+    try {
+      if (confirmDeleteUpload.kind === 'cert') {
+        await api.certs.remove(confirmDeleteUpload.id);
+        setBanner({ tone: 'info', text: `Deleted certificate “${confirmDeleteUpload.title}”.` });
+      } else {
+        await api.certs.deleteShowcase(confirmDeleteUpload.id);
+        setBanner({ tone: 'info', text: `Deleted video reel “${confirmDeleteUpload.title}”.` });
+      }
+      setConfirmDeleteUpload(null);
+      const fresh = await refreshUser();
+      if (fresh) setProfile(fresh);
+      await loadApps();
+    } catch (err) {
+      setBanner({ tone: 'error', text: errorMessage(err, 'Could not delete that post.') });
+    } finally {
+      setDeletingUpload(false);
+    }
+  };
+
   const hasResume = Boolean(seeker.resume_url);
   const resumeLink = mediaUrl(seeker.resume_url);
   const resumeName = seeker.resume_url.startsWith('offline-resume:') ? seeker.resume_url.slice('offline-resume:'.length) : seeker.resume_file_name || 'Resume';
@@ -320,7 +346,7 @@ export default function SeekerProfilePage() {
       <input
         ref={avatarInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif"
+        accept="image/*"
         className="hidden"
         onChange={(event) => void changeAvatar(event.target.files?.[0])}
       />
@@ -582,6 +608,15 @@ export default function SeekerProfilePage() {
                               </p>
                             </div>
                             <StatusPill status={cert.verified_status} />
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteUpload({ kind: 'cert', id: cert.id, title: cert.title })}
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-ink-soft transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                              aria-label={`Delete ${cert.title}`}
+                              title="Delete post"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
                         </div>
                       );
@@ -595,8 +630,19 @@ export default function SeekerProfilePage() {
                         )}
                         <div className="p-3.5">
                           <div className="flex items-start justify-between gap-2">
-                            <p className="font-display text-sm font-bold text-ink">{item.title}</p>
-                            <StatusPill status={item.status} />
+                            <p className="min-w-0 flex-1 font-display text-sm font-bold text-ink">{item.title}</p>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <StatusPill status={item.status} />
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteUpload({ kind: 'showcase', id: item.id, title: item.title })}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-ink-soft transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                                aria-label={`Delete ${item.title}`}
+                                title="Delete reel"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
                           {item.notes && <p className="mt-1 text-xs text-ink-soft">{item.notes}</p>}
                           {item.skill_tags.length > 0 && (
@@ -741,7 +787,7 @@ export default function SeekerProfilePage() {
               <Avatar name={profile.name} src={profile.avatar_url ? mediaUrl(profile.avatar_url) : undefined} size="lg" />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-ink">Profile photo</p>
-                <p className="text-xs text-ink-soft">PNG, JPG or WebP up to 2 MB.</p>
+                <p className="text-xs text-ink-soft">PNG, JPG, WebP or GIF up to 25 MB (auto-optimized).</p>
               </div>
               <div className="flex gap-2">
                 <button type="button" className="btn-secondary btn-sm" onClick={() => avatarInputRef.current?.click()} disabled={avatarBusy}>
@@ -885,6 +931,28 @@ export default function SeekerProfilePage() {
         onClose={() => setScannerOpen(false)}
         onProfileFound={(id) => navigate(`/app/profile/${id}`)}
       />
+
+      <Modal
+        open={Boolean(confirmDeleteUpload)}
+        onClose={() => setConfirmDeleteUpload(null)}
+        title={confirmDeleteUpload?.kind === 'cert' ? 'Delete certificate post?' : 'Delete video reel?'}
+        subtitle="This removes the item from your profile and feed immediately."
+        size="sm"
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setConfirmDeleteUpload(null)}>
+              Cancel
+            </button>
+            <button type="button" className="btn-danger" disabled={deletingUpload} onClick={() => void confirmDeleteUploadAction()}>
+              {deletingUpload ? 'Deleting…' : 'Delete'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-ink-soft">
+          “{confirmDeleteUpload?.title}” will be removed permanently.
+        </p>
+      </Modal>
     </div>
   );
 }
