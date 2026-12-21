@@ -144,6 +144,7 @@ def user_out(db: Session, user: User) -> dict:
     interests = seeker_interests(db, user.id)
     counts = user_posts_counts(db, user)
     ratings = rating_summary(db, user.id, None)
+    f_counts = follow_counts(db, user.id, None)
     data = {
         "id": user.id,
         "role": user.role,
@@ -161,6 +162,9 @@ def user_out(db: Session, user: User) -> dict:
         "reels_count": counts["reels_count"],
         "rating_avg": ratings["rating_avg"],
         "rating_count": ratings["rating_count"],
+        "followers_count": f_counts["followers_count"],
+        "following_count": f_counts["following_count"],
+        "pending_follow_requests_count": f_counts["pending_requests_count"],
         "created_at": iso(user.created_at),
         "seeker_profile": None,
         "provider_profile": None,
@@ -455,27 +459,67 @@ def seeker_candidate_out(db: Session, user: User, match_for_job: Job | None = No
 
 
 def follow_counts(db: Session, user_id: int, viewer_id: int | None = None) -> dict:
-    followers = db.scalar(select(func.count(Follow.id)).where(Follow.following_id == user_id)) or 0
-    following = db.scalar(select(func.count(Follow.id)).where(Follow.follower_id == user_id)) or 0
-    is_following = False
-    follows_you = False
+    followers = (
+        db.scalar(select(func.count(Follow.id)).where(Follow.following_id == user_id, Follow.status == "accepted")) or 0
+    )
+    following = (
+        db.scalar(select(func.count(Follow.id)).where(Follow.follower_id == user_id, Follow.status == "accepted")) or 0
+    )
+    pending_requests = (
+        db.scalar(select(func.count(Follow.id)).where(Follow.following_id == user_id, Follow.status == "pending")) or 0
+    )
+    viewer_row = None
+    target_row = None
     if viewer_id is not None and viewer_id != user_id:
-        is_following = db.scalars(
+        viewer_row = db.scalars(
             select(Follow).where(Follow.follower_id == viewer_id, Follow.following_id == user_id)
-        ).first() is not None
-        follows_you = db.scalars(
+        ).first()
+        target_row = db.scalars(
             select(Follow).where(Follow.follower_id == user_id, Follow.following_id == viewer_id)
-        ).first() is not None
+        ).first()
+    follow_status = viewer_row.status if viewer_row is not None else "none"
+    is_following = follow_status == "accepted"
+    follows_you = target_row is not None and target_row.status == "accepted"
+    incoming_request_id = target_row.id if (target_row is not None and target_row.status == "pending") else None
+    is_mutual = is_following and follows_you
     return {
         "followers_count": int(followers),
         "following_count": int(following),
+        "pending_requests_count": int(pending_requests),
         "is_following": is_following,
+        "follow_status": follow_status,
         "follows_you": follows_you,
+        "incoming_request_id": incoming_request_id,
+        "is_mutual": is_mutual,
     }
 
 
+def _public_seeker_strength(
+    user: User,
+    profile: SeekerProfile,
+    skills_count: int,
+    verified_certs: int,
+    showcase_count: int,
+    apps_count: int,
+) -> dict:
+    checklist = [
+        {"label": "Headline added", "done": bool((user.headline or "").strip())},
+        {"label": "About section written", "done": bool((user.bio or "").strip())},
+        {"label": "Education added", "done": bool((profile.college or "").strip() and (profile.degree or "").strip())},
+        {"label": "Resume uploaded", "done": bool((profile.resume_url or "").strip())},
+        {"label": "Three or more skills", "done": skills_count >= 3},
+        {"label": "Portfolio or GitHub link", "done": bool((profile.portfolio_url or "").strip() or (profile.github_url or "").strip())},
+        {"label": "Verified certificate", "done": verified_certs > 0},
+        {"label": "Showcase video added", "done": showcase_count > 0},
+        {"label": "First application sent", "done": apps_count > 0},
+    ]
+    done = sum(1 for item in checklist if item["done"])
+    score = round((done / len(checklist)) * 100) if checklist else 0
+    return {"score": score, "checklist": checklist}
+
+
 def public_profile_out(db: Session, user: User, viewer_id: int | None = None) -> dict:
-    """Public profile card. Never includes email, phone or the resume file."""
+    """Public profile card including strength/performance stats. Never leaks email, phone, or resume files."""
     counts = user_posts_counts(db, user)
     ratings = rating_summary(db, user.id, viewer_id)
     data: dict = {
@@ -501,6 +545,36 @@ def public_profile_out(db: Session, user: User, viewer_id: int | None = None) ->
         provider_reels = list(
             db.scalars(select(Reel).where(Reel.author_id == user.id).order_by(Reel.created_at.desc())).all()
         )
+        provider_jobs = list(
+            db.scalars(select(Job).where(Job.provider_id == user.id).order_by(Job.created_at.desc())).all()
+        )
+        total_views = sum(r.views_count for r in provider_reels)
+        total_likes = sum(r.likes_count for r in provider_reels)
+        total_shares = sum(r.shares_count for r in provider_reels)
+        total_comments = 0
+        total_quick_applies = 0
+        for r in provider_reels:
+            total_comments += int(
+                db.scalar(
+                    select(func.count(ReelInteraction.id)).where(
+                        ReelInteraction.reel_id == r.id, ReelInteraction.comment_text.is_not(None)
+                    )
+                )
+                or 0
+            )
+            total_quick_applies += int(
+                db.scalar(select(func.count(Application.id)).where(Application.source_reel_id == r.id)) or 0
+            )
+        total_applicants = 0
+        funnel = {"quick_applied": 0, "shortlisted": 0, "interview": 0, "offer": 0, "rejected": 0}
+        for job in provider_jobs:
+            apps = list(db.scalars(select(Application).where(Application.job_id == job.id)).all())
+            total_applicants += len(apps)
+            for app in apps:
+                funnel[app.status] = funnel.get(app.status, 0) + 1
+        conversion_pct = round((total_quick_applies / total_views) * 100.0, 2) if total_views else 0.0
+        engagement_pct = round(((total_likes + total_comments + total_shares) / total_views) * 100.0, 2) if total_views else 0.0
+        open_jobs_list = [j for j in provider_jobs if j.is_active]
         if provider is not None:
             data.update(
                 {
@@ -510,11 +584,35 @@ def public_profile_out(db: Session, user: User, viewer_id: int | None = None) ->
                     "company_size": provider.company_size,
                     "location": provider.location,
                     "is_verified": provider.is_verified,
-                    "open_roles": db.scalar(
-                        select(func.count(Job.id)).where(Job.provider_id == user.id, Job.is_active.is_(True))
-                    )
-                    or 0,
+                    "interests": seeker_interests(db, user.id),
+                    "open_roles": len(open_jobs_list),
                     "reels_count": len(provider_reels),
+                    "performance": {
+                        "reels_count": len(provider_reels),
+                        "jobs_count": len(provider_jobs),
+                        "open_roles": len(open_jobs_list),
+                        "views": total_views,
+                        "likes": total_likes,
+                        "comments": total_comments,
+                        "shares": total_shares,
+                        "quick_applies": total_quick_applies,
+                        "applicants": total_applicants,
+                        "conversion_pct": conversion_pct,
+                        "avg_engagement_pct": engagement_pct,
+                        "funnel": funnel,
+                    },
+                    "open_jobs": [
+                        {
+                            "id": j.id,
+                            "title": j.title,
+                            "domain_tag": j.domain_tag,
+                            "location": j.location,
+                            "employment_type": j.employment_type,
+                            "experience_level": j.experience_level,
+                            "required_skills": taxonomy.normalize_skills(j.required_skills_json or []),
+                        }
+                        for j in open_jobs_list[:8]
+                    ],
                     "reels": [
                         {
                             "id": r.id,
@@ -550,6 +648,18 @@ def public_profile_out(db: Session, user: User, viewer_id: int | None = None) ->
             skills |= set(taxonomy.extract_skills(profile.resume_text or ""))
             for cert in certs:
                 skills |= set(taxonomy.normalize_skills(cert.mapped_skills_json or []))
+            verified_skills = sorted(
+                {
+                    skill
+                    for cert in certs
+                    if cert.verified_status == "verified"
+                    for skill in taxonomy.normalize_skills(cert.mapped_skills_json or [])
+                }
+            )
+            verified_certs_count = sum(1 for cert in certs if cert.verified_status == "verified")
+            apps_all = list(db.scalars(select(Application).where(Application.seeker_id == user.id)).all())
+            active_apps = sum(1 for app in apps_all if app.status not in ("rejected", "offer"))
+            interviews_count = sum(1 for app in apps_all if app.status in ("interview", "offer"))
             data.update(
                 {
                     "college": profile.college,
@@ -558,8 +668,20 @@ def public_profile_out(db: Session, user: User, viewer_id: int | None = None) ->
                     "portfolio_url": profile.portfolio_url,
                     "github_url": profile.github_url,
                     "skills": sorted(skills),
+                    "verified_skills": verified_skills,
                     "interests": seeker_interests(db, user.id),
-                    "verified_certificates_count": sum(1 for cert in certs if cert.verified_status == "verified"),
+                    "verified_certificates_count": verified_certs_count,
+                    "total_certificates_count": len(certs),
+                    "active_applications_count": active_apps,
+                    "interviews_count": interviews_count,
+                    "profile_strength": _public_seeker_strength(
+                        user,
+                        profile,
+                        len(skills),
+                        verified_certs_count,
+                        len(showcases),
+                        len(apps_all),
+                    ),
                     "showcase_count": len(showcases),
                     "showcase": [showcase_out(row) for row in showcases],
                     "certificates": [

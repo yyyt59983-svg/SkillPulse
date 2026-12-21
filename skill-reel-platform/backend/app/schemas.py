@@ -25,8 +25,8 @@ class RegisterRequest(BaseModel):
     otp_token: str = Field(default="", max_length=2000)
     firebase_phone_id_token: str = Field(default="", max_length=8000)
     firebase_email_id_token: str = Field(default="", max_length=8000)
-    avatar_url: str = Field(default="", max_length=2000)
-    cover_url: str = Field(default="", max_length=2000)
+    avatar_url: str = Field(default="", max_length=4_000_000)
+    cover_url: str = Field(default="", max_length=4_000_000)
     headline: str = Field(default="", max_length=200)
     bio: str = Field(default="", max_length=4000)
     interests: list[str] = Field(default_factory=list)
@@ -84,8 +84,8 @@ class ForgotPasswordResetRequest(BaseModel):
 class ProfileUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     phone: str | None = Field(default=None, max_length=40)
-    avatar_url: str | None = Field(default=None, max_length=2000)
-    cover_url: str | None = Field(default=None, max_length=2000)
+    avatar_url: str | None = Field(default=None, max_length=4_000_000)
+    cover_url: str | None = Field(default=None, max_length=4_000_000)
     headline: str | None = Field(default=None, max_length=200)
     bio: str | None = Field(default=None, max_length=4000)
     interests: list[str] | None = None

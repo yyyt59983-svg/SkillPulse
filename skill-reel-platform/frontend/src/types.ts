@@ -73,6 +73,9 @@ export interface User {
   reels_count?: number;
   rating_avg?: number;
   rating_count?: number;
+  followers_count?: number;
+  following_count?: number;
+  pending_follow_requests_count?: number;
   headline: string;
   bio: string;
   interests: string[];
@@ -446,6 +449,28 @@ export interface ProfileCertificate {
   uploaded_at: string;
 }
 
+export type FollowStatus = 'none' | 'pending' | 'accepted';
+
+export interface ProfileStrength {
+  score: number;
+  checklist: Array<{ label: string; done: boolean }>;
+}
+
+export interface ProfilePerformance {
+  reels_count: number;
+  jobs_count: number;
+  open_roles: number;
+  views: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  quick_applies: number;
+  applicants: number;
+  conversion_pct: number;
+  avg_engagement_pct: number;
+  funnel: Record<string, number>;
+}
+
 export interface ProfileCard {
   id: number;
   role: Role;
@@ -464,8 +489,12 @@ export interface ProfileCard {
   my_rating?: number | null;
   followers_count: number;
   following_count: number;
+  pending_requests_count?: number;
   is_following: boolean;
+  follow_status?: FollowStatus;
   follows_you: boolean;
+  incoming_request_id?: number | null;
+  is_mutual?: boolean;
   // provider
   company_name?: string;
   industry?: string;
@@ -474,6 +503,16 @@ export interface ProfileCard {
   location?: string;
   is_verified?: boolean;
   open_roles?: number;
+  performance?: ProfilePerformance;
+  open_jobs?: Array<{
+    id: number;
+    title: string;
+    domain_tag: string;
+    location: string;
+    employment_type: string;
+    experience_level: string;
+    required_skills: string[];
+  }>;
   reels?: Array<{
     id: number;
     caption: string;
@@ -490,8 +529,13 @@ export interface ProfileCard {
   portfolio_url?: string;
   github_url?: string;
   skills?: string[];
+  verified_skills?: string[];
   interests?: string[];
   verified_certificates_count?: number;
+  total_certificates_count?: number;
+  active_applications_count?: number;
+  interviews_count?: number;
+  profile_strength?: ProfileStrength;
   showcase_count?: number;
   showcase?: ShowcaseItem[];
   certificates?: ProfileCertificate[];
@@ -547,8 +591,45 @@ export interface CommunityFeedItem {
 export interface FollowResult {
   user_id: number;
   following: boolean;
+  follow_status?: FollowStatus;
+  requested?: boolean;
+  follows_you?: boolean;
+  is_mutual?: boolean;
   followers_count: number;
   following_count: number;
+}
+
+export interface ProfileConnectionUser {
+  id: number;
+  name: string;
+  role: Role;
+  headline: string;
+  avatar_url: string;
+  company_name: string;
+  is_verified: boolean;
+  is_following: boolean;
+  follow_status: FollowStatus;
+  follows_you: boolean;
+  is_mutual: boolean;
+  followers_count: number;
+  following_count: number;
+}
+
+export interface FollowRequestItem {
+  id: number;
+  user: ProfileConnectionUser;
+  created_at: string | null;
+}
+
+export interface ProfileConnectionsResponse {
+  user_id: number;
+  kind: 'followers' | 'following';
+  allowed: boolean;
+  reason?: string;
+  message?: string;
+  followers_count: number;
+  following_count: number;
+  items: ProfileConnectionUser[];
 }
 
 export interface DirectoryResponse {

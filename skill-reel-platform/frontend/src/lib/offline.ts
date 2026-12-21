@@ -40,8 +40,8 @@ import type {
 import { ApiError } from './errors';
 import { checkPasswordStrength, isGmailEmail } from './security';
 
-const STORAGE_KEY = 'skillpulse_offline_db_v4';
-const SEED_VERSION = 4;
+const STORAGE_KEY = 'skillpulse_offline_db_v5';
+const SEED_VERSION = 5;
 
 export const OFFLINE_DOMAINS = ['Cybersecurity', 'Data Analysis', 'Full-Stack', 'AI/ML', 'Cloud/DevOps'];
 
@@ -143,7 +143,7 @@ type OfflineInteraction = {
   created_at: string;
 };
 
-type OfflineFollowRow = { id: number; follower_id: number; following_id: number; created_at: string };
+type OfflineFollowRow = { id: number; follower_id: number; following_id: number; status?: 'pending' | 'accepted'; created_at: string };
 type OfflineConversationRow = { id: number; user_a_id: number; user_b_id: number; created_at: string; updated_at: string };
 type OfflineSettingRow = { user_id: number } & UserSettings;
 
@@ -240,10 +240,7 @@ function offlineMeta(): Meta {
     weights: WEIGHTS,
     formula: '50% Hard Skills + 25% Vector Fit + 15% Verified Credentials + 10% Rejection-Loop Adjustment',
     demo_accounts: [
-      { role: 'job_seeker', email: 'riyaverma.demo@gmail.com', password: 'Demo@2026', label: 'Riya Verma (Gmail Demo)' },
-      { role: 'job_seeker', email: 'aarav@skillpulse.dev', password: 'demo1234', label: 'Aarav Mehta (Seeker)' },
-      { role: 'job_provider', email: 'recruiter@technova.dev', password: 'demo1234', label: 'TechNova Labs (Verified)' },
-      { role: 'job_provider', email: 'talent@cloudforge.dev', password: 'demo1234', label: 'CloudForge Systems (Unverified)' },
+      { role: 'job_provider', email: 'recruiter@technova.dev', password: 'demo1234', label: 'TechNova Labs (Company Demo)' },
     ],
   };
 }
@@ -287,82 +284,21 @@ function makeUser(partial: Partial<OfflineUser> & Pick<OfflineUser, 'id' | 'role
 }
 
 function buildSeed(): OfflineDB {
+  const technovaLogo = `data:image/svg+xml;utf8,${encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
+      '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0%" stop-color="#0F172A"/><stop offset="100%" stop-color="#2563EB"/>' +
+      '</linearGradient></defs>' +
+      '<rect width="120" height="120" rx="28" fill="url(#g)"/>' +
+      '<text x="60" y="72" text-anchor="middle" font-family="Arial,sans-serif" font-size="44" font-weight="800" fill="#FFFFFF">TN</text>' +
+      '</svg>',
+  )}`;
   const technova = makeUser({
     id: 1, role: 'job_provider', name: 'Priya Sharma', email: 'recruiter@technova.dev', password: 'demo1234',
-    phone: '+91 80 4000 1200', headline: 'Talent Partner at TechNova Labs',
+    phone: '+91 80 4000 1200', avatar_url: technovaLogo, headline: 'Talent Partner at TechNova Labs',
     bio: 'We build decision intelligence products for retail and fintech teams. Our early-career tracks pair every hire with a senior mentor and a real production problem.',
     interests: ['Data Analysis', 'AI/ML', 'Full-Stack'], created_at: daysAgo(40),
-    provider_profile: { company_name: 'TechNova Labs', industry: 'Applied AI & Data Platforms', website_url: 'https://technova.example.com', company_size: '180-250', location: 'Bengaluru, India', is_verified: true, verified_at: daysAgo(40), open_roles: 0 },
-  });
-  const cloudforge = makeUser({
-    id: 2, role: 'job_provider', name: 'Arjun Rao', email: 'talent@cloudforge.dev', password: 'demo1234',
-    phone: '+91 80 4000 1300', headline: 'Hiring Lead at CloudForge Systems',
-    bio: 'CloudForge runs managed Kubernetes and a 24x7 security operations centre for growing SaaS companies. We are hiring builders for our platform and SOC teams.',
-    interests: ['Cloud/DevOps', 'Cybersecurity', 'Full-Stack'], created_at: daysAgo(35),
-    provider_profile: { company_name: 'CloudForge Systems', industry: 'Cloud Infrastructure & Security', website_url: 'https://cloudforge.example.com', company_size: '80-120', location: 'Hyderabad, India', is_verified: false, verified_at: null, open_roles: 0 },
-  });
-  const baseSkills = normalizeSkills([
-    'Python', 'JavaScript', 'TypeScript', 'SQL', 'PostgreSQL', 'Excel', 'Power BI', 'Pandas', 'React', 'Next.js', 'Node.js', 'Express',
-    'FastAPI', 'REST APIs', 'HTML', 'CSS', 'Tailwind CSS', 'AWS', 'Docker', 'Linux', 'Git', 'GitHub Actions', 'CI/CD', 'Machine Learning',
-    'Scikit-learn', 'NLP', 'Statistics', 'Data Visualization', 'Communication', 'Cloud Computing',
-  ]);
-  const cert1: Certification = {
-    id: 1, seeker_id: 3, title: 'Google Data Analytics Professional Certificate', issuer: 'Coursera', credential_id: 'GDA-2026-1187',
-    verification_hash: 'd5f3b5e6f4c5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f90123',
-    verification_url: 'https://coursera.org/verify/GDA-2026-1187', file_url: '', file_name: '',
-    mapped_skills: ['SQL', 'Excel', 'Power BI', 'Data Visualization', 'Statistics', 'Python'], verified_status: 'verified',
-    status_label: 'Verified', uploaded_at: daysAgo(12), verified_at: daysAgo(11), verify_endpoint: '',
-  };
-  cert1.verify_endpoint = `/api/verify/${cert1.verification_hash}`;
-  const cert2: Certification = {
-    id: 2, seeker_id: 3, title: 'AWS Certified Cloud Practitioner', issuer: 'Amazon Web Services', credential_id: 'AWS-CP-0417-9921',
-    verification_hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678abcdef0123456789abcdef01',
-    verification_url: 'https://aws.amazon.com/verification/AWS-CP-0417-9921', file_url: '', file_name: '',
-    mapped_skills: ['AWS', 'Cloud Computing'], verified_status: 'pending_review', status_label: 'Pending Review',
-    uploaded_at: daysAgo(2), verified_at: null, verify_endpoint: '',
-  };
-  cert2.verify_endpoint = `/api/verify/${cert2.verification_hash}`;
-  const seeker = makeUser({
-    id: 3, role: 'job_seeker', name: 'Aarav Mehta', email: 'aarav@skillpulse.dev', password: 'demo1234',
-    phone: '+91 98765 43210', headline: 'Full-Stack Developer | Data & Cloud Enthusiast',
-    bio: 'Final-year Computer Science student. I like messy data, fast APIs and interfaces that make work simpler. Looking for an entry-level role where I can ship with a strong team and keep learning.',
-    interests: ['Full-Stack', 'Data Analysis', 'Cloud/DevOps'], created_at: daysAgo(30),
-    seeker_profile: {
-      college: 'Vellore Institute of Technology', degree: 'B.Tech in Computer Science', grad_year: 2026,
-      resume_url: 'offline-resume:sample_resume.pdf', resume_file_name: 'sample_resume.pdf',
-      resume_text_preview: 'Aarav Mehta — B.Tech Computer Science. Skills: Python, SQL, PostgreSQL, Power BI, Pandas, React, Node.js, FastAPI, AWS, Docker, Linux, CI/CD, Machine Learning, Statistics.',
-      portfolio_url: 'https://aaravmehta.dev', github_url: 'https://github.com/aaravmehta',
-      skills: normalizeSkills([...baseSkills, 'Cloud Computing']), claimed_skills: baseSkills, profile_vector_dims: 64,
-      certificates: [cert1, cert2],
-      showcase: [],
-    },
-  });
-
-  const gmailDemo = makeUser({
-    id: 4, role: 'job_seeker', name: 'Riya Verma', email: 'riyaverma.demo@gmail.com', password: 'Demo@2026',
-    phone: '+91 98765 01234', headline: 'Full-Stack & AI Engineer | Gmail Verified Demo',
-    bio: 'Gmail demo account with a saved mobile number for testing dual Email + Phone OTP login, forgot password, and layered security controls.',
-    interests: ['Full-Stack', 'AI/ML', 'Cloud/DevOps'], created_at: daysAgo(10),
-    seeker_profile: {
-      college: 'NIT Surathkal', degree: 'B.Tech in Information Technology', grad_year: 2026,
-      resume_url: '', resume_file_name: '', resume_text_preview: '',
-      portfolio_url: 'https://riyaverma.dev', github_url: 'https://github.com/riyaverma',
-      skills: ['Python', 'SQL', 'React', 'TypeScript', 'Docker', 'AWS'],
-      claimed_skills: ['Python', 'SQL', 'React', 'TypeScript', 'Docker', 'AWS'],
-      profile_vector_dims: 64, certificates: [], showcase: [],
-    },
-  });
-
-  // Starter sample jobs, reels, and 1 showcase reel so the demo works immediately out of the box.
-  seeker.seeker_profile?.showcase.push({
-    id: 1,
-    seeker_id: 3,
-    title: 'Live Python + SQL Sales Pipeline Walkthrough',
-    video_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4',
-    skill_tags: ['Python', 'SQL', 'Power BI'],
-    status: 'showcase',
-    notes: '2-minute architecture & dashboard walkthrough for my capstone analytics pipeline.',
-    created_at: daysAgo(1),
+    provider_profile: { company_name: 'TechNova Labs', industry: 'Applied AI & Data Platforms', website_url: 'https://technova.example.com', company_size: '180-250', location: 'Bengaluru, India', is_verified: true, verified_at: daysAgo(40), open_roles: 2 },
   });
 
   const job1: OfflineJob = {
@@ -381,14 +317,6 @@ function buildSeed(): OfflineDB {
     experience_level: 'Entry level', location: 'Remote (India)', employment_type: 'Full-time',
     is_active: true, created_at: daysAgo(4),
   };
-  const job3: OfflineJob = {
-    id: 3, provider_id: 2, title: 'Cloud DevOps Engineer',
-    description: 'Automate Kubernetes deployments, CI/CD pipelines, and observability stacks on AWS.',
-    domain_tag: 'Cloud/DevOps', required_skills: ['Linux', 'AWS', 'Docker', 'Kubernetes', 'CI/CD'],
-    preferred_skills: ['Terraform', 'Python', 'Prometheus', 'Bash', 'Git'],
-    experience_level: 'Entry to Mid level', location: 'Hyderabad, India (Hybrid)', employment_type: 'Full-time',
-    is_active: true, created_at: daysAgo(3),
-  };
 
   const reel1: OfflineReel = {
     id: 1, author_id: 1, linked_job_id: 1, domain_tag: 'Data Analysis',
@@ -402,25 +330,11 @@ function buildSeed(): OfflineDB {
     video_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
     likes_count: 11, views_count: 100, shares_count: 3, created_at: daysAgo(3),
   };
-  const reel3: OfflineReel = {
-    id: 3, author_id: 2, linked_job_id: 3, domain_tag: 'Cloud/DevOps',
-    caption: 'Tour our CloudForge platform engineering team & zero-downtime release workflow.',
-    video_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4',
-    likes_count: 8, views_count: 80, shares_count: 2, created_at: daysAgo(2),
-  };
 
-  const db: OfflineDB = {
-    seed_version: SEED_VERSION, users: [technova, cloudforge, seeker, gmailDemo], jobs: [job1, job2, job3], reels: [reel1, reel2, reel3], interactions: [], applications: [], analyses: [], rejections: [],
+  return {
+    seed_version: SEED_VERSION, users: [technova], jobs: [job1, job2], reels: [reel1, reel2], interactions: [], applications: [], analyses: [], rejections: [],
     follows: [], conversations: [], messages: [], settings: [],
   };
-  syncAfterEvent(db, seeker, 'quick_apply');
-  const firstAppBreakdown = computeMatch(db, seeker, job1);
-  db.applications.push({
-    id: 1, job_id: 1, seeker_id: 3, source_reel_id: 1, match_score: firstAppBreakdown.total,
-    score_breakdown: firstAppBreakdown, status: 'interview', applied_at: daysAgo(2), updated_at: daysAgo(1),
-  });
-  snapshotAnalysis(db, seeker, job1, 'quick_apply');
-  return db;
 }
 
 function loadDb(): OfflineDB {
@@ -557,9 +471,16 @@ function requireRole(user: OfflineUser, role: OfflineUser['role']): void {
   }
 }
 
-function publicUser(user: OfflineUser): User {
+function publicUser(user: OfflineUser, db?: OfflineDB): User {
   const { password: _password, ...rest } = user;
-  return JSON.parse(JSON.stringify(rest)) as User;
+  const copy = JSON.parse(JSON.stringify(rest)) as User;
+  if (db) {
+    const stats = followStats(db, user.id);
+    copy.followers_count = stats.followers_count;
+    copy.following_count = stats.following_count;
+    copy.pending_follow_requests_count = stats.pending_requests_count;
+  }
+  return copy;
 }
 
 function getSeeker(db: OfflineDB, id: number): OfflineUser {
@@ -960,12 +881,54 @@ function reelOut(db: OfflineDB, reel: OfflineReel, viewer: OfflineUser): Reel {
 // Social, messaging and settings helpers
 // ---------------------------------------------------------------------------
 
+function isAcceptedFollow(row: OfflineFollowRow): boolean {
+  return (row.status ?? 'accepted') === 'accepted';
+}
+
 function followStats(db: OfflineDB, userId: number, viewerId?: number) {
+  const acceptedFollowers = db.follows.filter((row) => row.following_id === userId && isAcceptedFollow(row)).length;
+  const acceptedFollowing = db.follows.filter((row) => row.follower_id === userId && isAcceptedFollow(row)).length;
+  const pendingRequestsCount = db.follows.filter((row) => row.following_id === userId && row.status === 'pending').length;
+  const viewerRow =
+    viewerId !== undefined && viewerId !== userId
+      ? db.follows.find((row) => row.follower_id === viewerId && row.following_id === userId)
+      : undefined;
+  const targetRow =
+    viewerId !== undefined && viewerId !== userId
+      ? db.follows.find((row) => row.follower_id === userId && row.following_id === viewerId)
+      : undefined;
+  const followStatus: 'none' | 'pending' | 'accepted' = viewerRow ? (viewerRow.status ?? 'accepted') : 'none';
+  const isFollowing = followStatus === 'accepted';
+  const followsYou = Boolean(targetRow && isAcceptedFollow(targetRow));
+  const incomingRequestId = targetRow && targetRow.status === 'pending' ? targetRow.id : null;
   return {
-    followers_count: db.follows.filter((row) => row.following_id === userId).length,
-    following_count: db.follows.filter((row) => row.follower_id === userId).length,
-    is_following: viewerId !== undefined && viewerId !== userId && db.follows.some((row) => row.follower_id === viewerId && row.following_id === userId),
-    follows_you: viewerId !== undefined && viewerId !== userId && db.follows.some((row) => row.follower_id === userId && row.following_id === viewerId),
+    followers_count: acceptedFollowers,
+    following_count: acceptedFollowing,
+    pending_requests_count: pendingRequestsCount,
+    is_following: isFollowing,
+    follow_status: followStatus,
+    follows_you: followsYou,
+    incoming_request_id: incomingRequestId,
+    is_mutual: isFollowing && followsYou,
+  };
+}
+
+function offlineConnectionSummary(db: OfflineDB, person: OfflineUser, viewerId: number) {
+  const stats = followStats(db, person.id, viewerId);
+  return {
+    id: person.id,
+    name: person.name,
+    role: person.role,
+    headline: person.headline,
+    avatar_url: person.avatar_url,
+    company_name: person.provider_profile?.company_name ?? '',
+    is_verified: Boolean(person.provider_profile?.is_verified),
+    is_following: stats.is_following,
+    follow_status: stats.follow_status,
+    follows_you: stats.follows_you,
+    is_mutual: stats.is_mutual,
+    followers_count: stats.followers_count,
+    following_count: stats.following_count,
   };
 }
 
@@ -977,6 +940,19 @@ function profileCard(db: OfflineDB, target: OfflineUser, viewer: OfflineUser): P
   };
   if (target.role === 'job_provider') {
     const provider = target.provider_profile;
+    const providerReels = db.reels.filter((reel) => reel.author_id === target.id);
+    const providerJobs = db.jobs.filter((job) => job.provider_id === target.id);
+    const openJobs = providerJobs.filter((job) => job.is_active);
+    const views = providerReels.reduce((sum, r) => sum + r.views_count, 0);
+    const likes = providerReels.reduce((sum, r) => sum + r.likes_count, 0);
+    const shares = providerReels.reduce((sum, r) => sum + r.shares_count, 0);
+    const comments = providerReels.reduce(
+      (sum, r) => sum + db.interactions.filter((item) => item.reel_id === r.id && item.comment_text).length,
+      0,
+    );
+    const quickApplies = db.applications.filter(
+      (app) => app.source_reel_id && providerReels.some((r) => r.id === app.source_reel_id),
+    ).length;
     if (provider) {
       base.company_name = provider.company_name;
       base.industry = provider.industry;
@@ -984,27 +960,83 @@ function profileCard(db: OfflineDB, target: OfflineUser, viewer: OfflineUser): P
       base.company_size = provider.company_size;
       base.location = provider.location;
       base.is_verified = provider.is_verified;
-      base.open_roles = db.jobs.filter((job) => job.provider_id === target.id && job.is_active).length;
-      base.reels_count = db.reels.filter((reel) => reel.author_id === target.id).length;
+      base.interests = [...target.interests];
+      base.open_roles = openJobs.length;
+      base.reels_count = providerReels.length;
+      base.posts_count = providerReels.length;
+      base.performance = {
+        reels_count: providerReels.length,
+        jobs_count: providerJobs.length,
+        open_roles: openJobs.length,
+        views,
+        likes,
+        comments,
+        shares,
+        quick_applies: quickApplies,
+        applicants: db.applications.filter((app) => providerJobs.some((j) => j.id === app.job_id)).length,
+        conversion_pct: views ? round((quickApplies / views) * 100, 2) : 0,
+        avg_engagement_pct: views ? round(((likes + comments + shares) / views) * 100, 2) : 0,
+        funnel: {},
+      };
+      base.open_jobs = openJobs.map((j) => ({
+        id: j.id,
+        title: j.title,
+        domain_tag: j.domain_tag,
+        location: j.location,
+        employment_type: j.employment_type,
+        experience_level: j.experience_level,
+        required_skills: j.required_skills,
+      }));
+      base.reels = providerReels.map((r) => ({
+        id: r.id,
+        caption: r.caption,
+        video_url: r.video_url,
+        domain_tag: r.domain_tag,
+        views_count: r.views_count,
+        likes_count: r.likes_count,
+        created_at: r.created_at,
+      }));
     }
   } else {
     const profile = target.seeker_profile;
     if (profile) {
       const verifiedSkills = normalizeSkills(profile.certificates.filter((cert) => cert.verified_status === 'verified').flatMap((cert) => cert.mapped_skills));
+      const apps = db.applications.filter((app) => app.seeker_id === target.id);
+      const verifiedCertsCount = profile.certificates.filter((cert) => cert.verified_status === 'verified').length;
+      const checklist = [
+        { label: 'Headline added', done: Boolean(target.headline.trim()) },
+        { label: 'About section written', done: Boolean(target.bio.trim()) },
+        { label: 'Education added', done: Boolean(profile.college && profile.degree) },
+        { label: 'Resume uploaded', done: Boolean(profile.resume_url) },
+        { label: 'Three or more skills', done: normalizeSkills(profile.skills).length >= 3 },
+        { label: 'Portfolio or GitHub link', done: Boolean(profile.portfolio_url || profile.github_url) },
+        { label: 'Verified certificate', done: verifiedCertsCount > 0 },
+        { label: 'Showcase video added', done: profile.showcase.length > 0 },
+        { label: 'First application sent', done: apps.length > 0 },
+      ];
       base.college = profile.college;
       base.degree = profile.degree;
       base.grad_year = profile.grad_year;
       base.portfolio_url = profile.portfolio_url;
       base.github_url = profile.github_url;
       base.skills = normalizeSkills(profile.skills);
+      base.verified_skills = verifiedSkills;
       base.interests = [...target.interests];
-      base.verified_certificates_count = profile.certificates.filter((cert) => cert.verified_status === 'verified').length;
+      base.verified_certificates_count = verifiedCertsCount;
+      base.total_certificates_count = profile.certificates.length;
+      base.active_applications_count = apps.filter((a) => a.status !== 'rejected' && a.status !== 'offer').length;
+      base.interviews_count = apps.filter((a) => a.status === 'interview' || a.status === 'offer').length;
+      base.profile_strength = {
+        score: Math.round((checklist.filter((c) => c.done).length / checklist.length) * 100),
+        checklist,
+      };
       base.showcase_count = profile.showcase.length;
+      base.showcase = [...profile.showcase];
+      base.posts_count = profile.certificates.length + profile.showcase.length;
       base.certificates = profile.certificates.map((cert) => ({
-        id: cert.id, title: cert.title, issuer: cert.issuer, mapped_skills: normalizeSkills(cert.mapped_skills),
+        id: cert.id, title: cert.title, issuer: cert.issuer, file_url: cert.file_url, file_name: cert.file_name, mapped_skills: normalizeSkills(cert.mapped_skills),
         verified_status: cert.verified_status, status_label: certStatusLabel(cert.verified_status), uploaded_at: cert.uploaded_at,
       }));
-      void verifiedSkills;
     }
   }
   return base;
@@ -1865,30 +1897,114 @@ async function route(method: string, seg: string[], q: URLSearchParams, body: un
     return publicVerify(db, seg[2]);
   }
 
-  // Follow and public profiles
+  // Follow requests, mutual connections and public profiles
   if (method === 'POST' && seg[1] === 'social' && seg[2] === 'follow' && seg[3]) {
     const targetId = Number(seg[3]);
     if (targetId === user.id) throw new ApiError(400, 'You cannot follow your own account.');
     const target = db.users.find((row) => row.id === targetId);
     if (!target) throw new ApiError(404, 'Profile not found.');
     const existing = db.follows.find((row) => row.follower_id === user.id && row.following_id === targetId);
-    let following: boolean;
+    let follow_status: 'none' | 'pending' | 'accepted';
+    let requested = false;
     if (existing) {
       db.follows = db.follows.filter((row) => row !== existing);
-      following = false;
+      follow_status = 'none';
     } else {
-      db.follows.push({ id: nextId(db.follows), follower_id: user.id, following_id: targetId, created_at: nowIso() });
-      following = true;
+      db.follows.push({ id: nextId(db.follows), follower_id: user.id, following_id: targetId, status: 'pending', created_at: nowIso() });
+      follow_status = 'pending';
+      requested = true;
     }
     const stats = followStats(db, targetId, user.id);
-    return { user_id: targetId, following, followers_count: stats.followers_count, following_count: stats.following_count };
+    return {
+      user_id: targetId,
+      following: false,
+      follow_status,
+      requested,
+      follows_you: stats.follows_you,
+      is_mutual: false,
+      followers_count: stats.followers_count,
+      following_count: stats.following_count,
+    };
+  }
+  if (method === 'GET' && path === '/api/social/follow-requests') {
+    const incoming = db.follows
+      .filter((row) => row.following_id === user.id && row.status === 'pending')
+      .map((row) => {
+        const requester = db.users.find((u) => u.id === row.follower_id);
+        return requester ? { id: row.id, user: offlineConnectionSummary(db, requester, user.id), created_at: row.created_at } : null;
+      })
+      .filter(Boolean);
+    const outgoing = db.follows
+      .filter((row) => row.follower_id === user.id && row.status === 'pending')
+      .map((row) => {
+        const target = db.users.find((u) => u.id === row.following_id);
+        return target ? { id: row.id, user: offlineConnectionSummary(db, target, user.id), created_at: row.created_at } : null;
+      })
+      .filter(Boolean);
+    return { incoming, outgoing, incoming_count: incoming.length };
+  }
+  if (method === 'POST' && seg[1] === 'social' && seg[2] === 'follow-requests' && seg[3] && seg[4] === 'accept') {
+    const row = db.follows.find((item) => item.id === Number(seg[3]) && item.following_id === user.id);
+    if (!row) throw new ApiError(404, 'Follow request not found.');
+    row.status = 'accepted';
+    const myStats = followStats(db, user.id);
+    return {
+      accepted: true,
+      request_id: row.id,
+      requester_id: row.follower_id,
+      follow_status: 'accepted',
+      followers_count: myStats.followers_count,
+      following_count: myStats.following_count,
+      is_mutual: followStats(db, row.follower_id, user.id).is_mutual,
+    };
+  }
+  if (method === 'POST' && seg[1] === 'social' && seg[2] === 'follow-requests' && seg[3] && seg[4] === 'decline') {
+    const row = db.follows.find((item) => item.id === Number(seg[3]) && item.following_id === user.id);
+    if (!row) throw new ApiError(404, 'Follow request not found.');
+    db.follows = db.follows.filter((item) => item.id !== row.id);
+    return { declined: true, request_id: row.id };
+  }
+  if (method === 'GET' && seg[1] === 'social' && seg[2] === 'profiles' && seg[3] && seg[4] === 'connections') {
+    const target = db.users.find((row) => row.id === Number(seg[3]));
+    if (!target) throw new ApiError(404, 'Profile not found.');
+    const kind = q.get('kind') === 'following' ? 'following' : 'followers';
+    const counts = followStats(db, target.id, user.id);
+    const isSelf = target.id === user.id;
+    if (!isSelf && !counts.is_mutual) {
+      return {
+        user_id: target.id,
+        kind,
+        allowed: false,
+        reason: 'mutual_follow_required',
+        message: 'Followers and Following lists can only be viewed when both users follow each other.',
+        followers_count: counts.followers_count,
+        following_count: counts.following_count,
+        items: [],
+      };
+    }
+    const memberIds =
+      kind === 'followers'
+        ? db.follows.filter((r) => r.following_id === target.id && isAcceptedFollow(r)).map((r) => r.follower_id)
+        : db.follows.filter((r) => r.follower_id === target.id && isAcceptedFollow(r)).map((r) => r.following_id);
+    const items = memberIds
+      .map((id) => db.users.find((u) => u.id === id))
+      .filter((u): u is OfflineUser => Boolean(u))
+      .map((u) => offlineConnectionSummary(db, u, user.id));
+    return {
+      user_id: target.id,
+      kind,
+      allowed: true,
+      followers_count: counts.followers_count,
+      following_count: counts.following_count,
+      items,
+    };
   }
   if (method === 'GET' && seg[1] === 'social' && seg[2] === 'profiles' && seg[3]) {
     const target = db.users.find((row) => row.id === Number(seg[3]));
     if (!target) throw new ApiError(404, 'Profile not found.');
     if (target.id !== user.id) {
       const pref = ensureSetting(db, target.id);
-      const follows = db.follows.some((row) => row.follower_id === user.id && row.following_id === target.id);
+      const follows = db.follows.some((row) => row.follower_id === user.id && row.following_id === target.id && isAcceptedFollow(row));
       if (!pref.profile_visible && !follows) throw new ApiError(404, 'This profile is not visible.');
     }
     return profileCard(db, target, user);

@@ -36,6 +36,7 @@ import MessagesPage from '../pages/MessagesPage';
 import PublicProfilePage from '../pages/PublicProfilePage';
 import SettingsPage from '../pages/SettingsPage';
 import { Avatar, Logo, ProviderBlueBadge, Spinner } from './ui';
+import type { ProfileCard } from '../types';
 
 interface Tab {
   key: string;
@@ -80,6 +81,9 @@ export default function PortalShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
+  const [searchHits, setSearchHits] = useState<ProfileCard[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchBusy, setSearchBusy] = useState(false);
   const [menu, setMenu] = useState<'me' | 'plus' | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
 
@@ -104,11 +108,42 @@ export default function PortalShell() {
 
   useEffect(() => {
     const onDocClick = (event: MouseEvent) => {
-      if (headerRef.current && !headerRef.current.contains(event.target as Node)) setMenu(null);
+      if (headerRef.current && !headerRef.current.contains(event.target as Node)) {
+        setMenu(null);
+        setSearchOpen(false);
+      }
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
+
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed.length < 2) {
+      setSearchHits([]);
+      setSearchBusy(false);
+      return;
+    }
+    let active = true;
+    setSearchBusy(true);
+    const timer = window.setTimeout(() => {
+      api
+        .directory({ q: trimmed })
+        .then((res) => {
+          if (active) setSearchHits((res.profiles ?? []).slice(0, 6));
+        })
+        .catch(() => {
+          if (active) setSearchHits([]);
+        })
+        .finally(() => {
+          if (active) setSearchBusy(false);
+        });
+    }, 200);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [search]);
 
   if (loading) {
     return (
@@ -140,8 +175,51 @@ export default function PortalShell() {
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
     setMenu(null);
-    navigate(isSeeker ? '/app/directory' : '/app/search', { state: { query: search.trim() } });
+    setSearchOpen(false);
+    navigate(isSeeker ? '/app/directory' : '/app/search', { state: { query: search.trim(), preferPeople: true } });
   };
+
+  const openPersonFromSearch = (personId: number) => {
+    setSearchOpen(false);
+    setMenu(null);
+    navigate(`/app/profile/${personId}`);
+  };
+
+  const searchDropdown = searchOpen && search.trim().length >= 2 && (
+    <div className="absolute left-0 right-0 top-11 z-50 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-soft">
+      {searchBusy ? (
+        <p className="px-3 py-2 text-xs text-ink-soft">Searching people & companies…</p>
+      ) : searchHits.length === 0 ? (
+        <p className="px-3 py-2 text-xs text-ink-soft">No matching people found. Press Enter to search all sections.</p>
+      ) : (
+        <>
+          <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">People & Companies</p>
+          {searchHits.map((person) => {
+            const title = person.role === 'job_provider' ? person.company_name || person.name : person.name;
+            return (
+              <button
+                key={person.id}
+                type="button"
+                onClick={() => openPersonFromSearch(person.id)}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-cloud"
+              >
+                <Avatar name={title} src={person.avatar_url ? mediaUrl(person.avatar_url) : undefined} size="sm" className="!rounded-full" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1">
+                    <span className="truncate text-xs font-bold text-ink">{title}</span>
+                    {person.role === 'job_provider' && <ProviderBlueBadge size="sm" verified={Boolean(person.is_verified)} />}
+                  </div>
+                  <p className="truncate text-[11px] text-ink-soft">
+                    {person.headline || (person.role === 'job_provider' ? 'Company' : 'SkillPulse Member')}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
 
   const createItems: Array<{ label: string; to: string; icon: LucideIcon }> = isSeeker
     ? [
@@ -241,11 +319,16 @@ export default function PortalShell() {
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" />
             <input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search"
+              onFocus={() => setSearchOpen(true)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setSearchOpen(true);
+              }}
+              placeholder="Search people, roles, companies…"
               aria-label="Search SkillPulse"
               className="h-9 w-full rounded-lg border border-slate-200 bg-cloud/70 pl-9 pr-3 text-sm text-ink outline-none transition placeholder:text-ink-soft focus:border-linkedin focus:bg-white focus:ring-2 focus:ring-linkedin/15"
             />
+            {searchDropdown}
           </form>
 
           <div className="relative shrink-0">
@@ -282,15 +365,20 @@ export default function PortalShell() {
           <button type="button" onClick={() => navigate('/app/reels')} className="shrink-0 rounded-xl" aria-label="SkillPulse home">
             <Logo />
           </button>
-          <form onSubmit={submitSearch} className="relative w-56 shrink-0 xl:w-64">
+          <form onSubmit={submitSearch} className="relative w-64 shrink-0 xl:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" />
             <input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search"
+              onFocus={() => setSearchOpen(true)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setSearchOpen(true);
+              }}
+              placeholder="Search people, roles, companies…"
               aria-label="Search SkillPulse"
               className="h-9 w-full rounded-lg border border-slate-200 bg-cloud/70 pl-9 pr-3 text-sm text-ink outline-none transition placeholder:text-ink-soft focus:border-linkedin focus:bg-white focus:ring-2 focus:ring-linkedin/15"
             />
+            {searchDropdown}
           </form>
 
           <div className="flex-1" />

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import mimetypes
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -118,11 +118,15 @@ async def _save_profile_image(file: UploadFile, folder: str, max_mb: int) -> str
 @router.post("/avatar")
 async def upload_avatar(
     file: UploadFile = File(...),
+    preserve_cover_url: str = Form(default=""),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Store a profile photo under uploads/avatars and save its URL on the user."""
-    current_user.avatar_url = await _save_profile_image(file, "avatars", MAX_PROFILE_IMAGE_MB)
+    """Store a profile photo and preserve any existing cover URL across stateless serverless containers."""
+    new_avatar = await _save_profile_image(file, "avatars", MAX_PROFILE_IMAGE_MB)
+    current_user.avatar_url = new_avatar
+    if preserve_cover_url.strip() and not (current_user.cover_url or "").strip():
+        current_user.cover_url = preserve_cover_url.strip()
     db.commit()
     db.refresh(current_user)
     return {"user": user_out(db, current_user)}
@@ -131,11 +135,15 @@ async def upload_avatar(
 @router.post("/cover")
 async def upload_cover(
     file: UploadFile = File(...),
+    preserve_avatar_url: str = Form(default=""),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Store a profile background cover image under uploads/covers and save its URL on the user."""
-    current_user.cover_url = await _save_profile_image(file, "covers", MAX_PROFILE_IMAGE_MB)
+    """Store a background cover image and preserve any existing profile DP across stateless serverless containers."""
+    new_cover = await _save_profile_image(file, "covers", MAX_PROFILE_IMAGE_MB)
+    current_user.cover_url = new_cover
+    if preserve_avatar_url.strip() and not (current_user.avatar_url or "").strip():
+        current_user.avatar_url = preserve_avatar_url.strip()
     db.commit()
     db.refresh(current_user)
     return {"user": user_out(db, current_user)}

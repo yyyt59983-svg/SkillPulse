@@ -61,4 +61,9 @@ def init_db() -> None:
             for col_name, ddl in migrations:
                 if col_name not in user_cols:
                     conn.execute(text(ddl))
+    if inspector.has_table("follows"):
+        follow_cols = {col["name"] for col in inspector.get_columns("follows")}
+        if "status" not in follow_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE follows ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'accepted'"))
     settings.upload_path.mkdir(parents=True, exist_ok=True)

@@ -7,6 +7,7 @@ The seeded seeker starts with a profile, a PDF resume and two certificates.
 
 import argparse
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
 from sqlalchemy import func, select
 
@@ -34,6 +35,15 @@ from .services.storage import save_bytes
 DEMO_PASSWORD = "demo1234"
 GMAIL_DEMO_EMAIL = "riyaverma.demo@gmail.com"
 GMAIL_DEMO_PASSWORD = "Demo@2026"
+TECHNOVA_AVATAR_URL = "data:image/svg+xml;utf8," + quote(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">'
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+    '<stop offset="0%" stop-color="#0F172A"/><stop offset="100%" stop-color="#2563EB"/>'
+    '</linearGradient></defs>'
+    '<rect width="120" height="120" rx="28" fill="url(#g)"/>'
+    '<text x="60" y="72" text-anchor="middle" font-family="Arial,sans-serif" font-size="44" font-weight="800" fill="#FFFFFF">TN</text>'
+    '</svg>'
+)
 
 
 def _add_interests(db, user_id: int, domains: list[str]) -> None:
@@ -41,12 +51,13 @@ def _add_interests(db, user_id: int, domains: list[str]) -> None:
         db.add(UserInterest(user_id=user_id, domain_tag=domain))
 
 
-def _add_provider(db, email: str, name: str, company: str, industry: str, website: str, size: str, location: str, verified: bool, headline: str, bio: str, interests: list[str], created_at: datetime):
+def _add_provider(db, email: str, name: str, company: str, industry: str, website: str, size: str, location: str, verified: bool, headline: str, bio: str, interests: list[str], created_at: datetime, avatar_url: str = ""):
     user = User(
         role="job_provider",
         name=name,
         email=email,
         phone="+91 80 4000 1200",
+        avatar_url=avatar_url,
         password_hash=hash_password(DEMO_PASSWORD),
         headline=headline,
         bio=bio,
@@ -108,7 +119,7 @@ def _ensure_sample_feed(db, now: datetime) -> None:
     technova = db.scalars(select(User).where(User.email == "recruiter@technova.dev")).first()
     cloudforge = db.scalars(select(User).where(User.email == "talent@cloudforge.dev")).first()
     aarav = db.scalars(select(User).where(User.email == "aarav@skillpulse.dev")).first()
-    if not (technova and cloudforge):
+    if technova is None:
         return
 
     jobs_spec = [
@@ -144,23 +155,26 @@ def _ensure_sample_feed(db, now: datetime) -> None:
                 "video_url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
             },
         ),
-        (
-            cloudforge.id,
-            "CloudForge Systems",
-            {
-                "title": "Cloud DevOps Engineer",
-                "description": "Automate Kubernetes deployments, CI/CD pipelines, and observability stacks on AWS.",
-                "domain_tag": "Cloud/DevOps",
-                "required_skills": ["Linux", "AWS", "Docker", "Kubernetes", "CI/CD"],
-                "preferred_skills": ["Terraform", "Python", "Prometheus", "Bash", "Git"],
-                "experience_level": "Entry to Mid level",
-                "location": "Hyderabad, India (Hybrid)",
-                "employment_type": "Full-time",
-                "caption": "Tour our CloudForge platform engineering team & zero-downtime release workflow.",
-                "video_url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
-            },
-        ),
     ]
+    if cloudforge is not None:
+        jobs_spec.append(
+            (
+                cloudforge.id,
+                "CloudForge Systems",
+                {
+                    "title": "Cloud DevOps Engineer",
+                    "description": "Automate Kubernetes deployments, CI/CD pipelines, and observability stacks on AWS.",
+                    "domain_tag": "Cloud/DevOps",
+                    "required_skills": ["Linux", "AWS", "Docker", "Kubernetes", "CI/CD"],
+                    "preferred_skills": ["Terraform", "Python", "Prometheus", "Bash", "Git"],
+                    "experience_level": "Entry to Mid level",
+                    "location": "Hyderabad, India (Hybrid)",
+                    "employment_type": "Full-time",
+                    "caption": "Tour our CloudForge platform engineering team & zero-downtime release workflow.",
+                    "video_url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
+                },
+            )
+        )
 
     created_jobs: list[Job] = []
     created_reels: list[Reel] = []
@@ -226,7 +240,12 @@ def _ensure_sample_feed(db, now: datetime) -> None:
         _ = void_ref
 
 
-def seed(reset: bool = False, include_demo: bool = True, include_sample_feed: bool = False) -> None:
+def seed(
+    reset: bool = False,
+    include_demo: bool = True,
+    include_sample_feed: bool = False,
+    company_demo_only: bool = False,
+) -> None:
     if reset:
         Base.metadata.drop_all(bind=engine)
     init_db()
@@ -237,7 +256,7 @@ def seed(reset: bool = False, include_demo: bool = True, include_sample_feed: bo
     try:
         now = datetime.now(timezone.utc)
         if (db.scalar(select(func.count(User.id))) or 0) > 0:
-            changed = _ensure_gmail_demo_account(db, now)
+            changed = False if company_demo_only else _ensure_gmail_demo_account(db, now)
             if include_sample_feed:
                 before_jobs = db.scalar(select(func.count(Job.id))) or 0
                 _ensure_sample_feed(db, now)
@@ -250,7 +269,7 @@ def seed(reset: bool = False, include_demo: bool = True, include_sample_feed: bo
                 print("SkillPulse data already exists. Use 'python -m app.seed --reset' to rebuild it.")
             return
 
-        # --- Accounts: one verified company, one unverified company, one seeker ---
+        # --- Company demo account (always kept for platform showcase & seeker applications) ---
         _add_provider(
             db,
             email="recruiter@technova.dev",
@@ -265,7 +284,15 @@ def seed(reset: bool = False, include_demo: bool = True, include_sample_feed: bo
             bio="We build decision intelligence products for retail and fintech teams. Our early-career tracks pair every hire with a senior mentor and a real production problem.",
             interests=["Data Analysis", "AI/ML", "Full-Stack"],
             created_at=now - timedelta(days=40),
+            avatar_url=TECHNOVA_AVATAR_URL,
         )
+        if company_demo_only:
+            db.flush()
+            if include_sample_feed:
+                _ensure_sample_feed(db, now)
+            db.commit()
+            print("SkillPulse workspace ready (Company demo account only).")
+            return
         _add_provider(
             db,
             email="talent@cloudforge.dev",

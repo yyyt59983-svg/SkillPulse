@@ -8,12 +8,14 @@ import type {
   Conversation,
   DirectoryResponse,
   DomainRanker,
+  FollowRequestItem,
   FollowResult,
   Job,
   Message,
   Meta,
   OtpRequestResult,
   ProfileCard,
+  ProfileConnectionsResponse,
   ProviderAnalytics,
   PublicVerification,
   RateProfileResult,
@@ -329,7 +331,26 @@ export const api = {
 
   social: {
     follow: (userId: number) => request<FollowResult>('POST', `/api/social/follow/${userId}`),
+    followRequests: () =>
+      request<{ incoming: FollowRequestItem[]; outgoing: FollowRequestItem[]; incoming_count: number }>(
+        'GET',
+        '/api/social/follow-requests',
+      ),
+    acceptFollowRequest: (requestId: number) =>
+      request<{
+        accepted: boolean;
+        request_id: number;
+        requester_id: number;
+        follow_status: 'accepted';
+        followers_count: number;
+        following_count: number;
+        is_mutual: boolean;
+      }>('POST', `/api/social/follow-requests/${requestId}/accept`),
+    declineFollowRequest: (requestId: number) =>
+      request<{ declined: boolean; request_id: number }>('POST', `/api/social/follow-requests/${requestId}/decline`),
     profile: (userId: number) => request<ProfileCard>('GET', `/api/social/profiles/${userId}`),
+    connections: (userId: number, kind: 'followers' | 'following') =>
+      request<ProfileConnectionsResponse>('GET', `/api/social/profiles/${userId}/connections${buildQuery({ kind })}`),
     rate: (userId: number, stars: number, note = '') =>
       request<RateProfileResult>('POST', `/api/social/profiles/${userId}/rate`, { body: { stars, note } }),
   },

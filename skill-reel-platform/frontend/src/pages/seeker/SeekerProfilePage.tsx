@@ -26,6 +26,7 @@ import {
   Target,
   Trash2,
   Upload,
+  Users,
   Video,
   X,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { useNavigate } from 'react-router-dom';
 import { ProfileCoverBanner, ProfileCoverModalRow, useCoverUpload } from '../../components/ProfileCover';
 import { ProfileShareModal, profileShareUrl, QrScannerModal } from '../../components/QrToolsModal';
+import { FollowRequestsPanel, ProfileConnectionsModal } from '../../components/SocialConnectionsModal';
 import { StarRatingBadge } from '../../components/UserProfileModal';
 import {
   Avatar,
@@ -53,7 +55,7 @@ import { api, mediaUrl } from '../../lib/api';
 import { errorMessage } from '../../lib/errors';
 import { cx, domainStyle, formatDate, timeAgo } from '../../lib/format';
 import { prepareImageUpload } from '../../lib/imageUpload';
-import type { Application, Meta, ScoreBreakdown as Breakdown, User } from '../../types';
+import type { Application, FollowRequestItem, Meta, ScoreBreakdown as Breakdown, User } from '../../types';
 
 const FALLBACK_DOMAINS = ['Cybersecurity', 'Data Analysis', 'Full-Stack', 'AI/ML', 'Cloud/DevOps'];
 const FALLBACK_TAGS = ['SQL', 'DSA', 'System Design', 'Cloud', 'Communication'];
@@ -91,10 +93,16 @@ export default function SeekerProfilePage() {
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [resumeOpen, setResumeOpen] = useState(false);
 
+  const profileRef = useRef<User | null>(user);
+  profileRef.current = profile;
+
   const cover = useCoverUpload({
+    getAvatarUrl: () => profileRef.current?.avatar_url || '',
     onSuccess: (nextUser, text, tone) => {
-      updateUser(nextUser);
-      setProfile(nextUser);
+      const prevAvatar = profileRef.current?.avatar_url || '';
+      const merged = !nextUser.avatar_url && prevAvatar ? { ...nextUser, avatar_url: prevAvatar } : nextUser;
+      updateUser(merged);
+      setProfile(merged);
       setBanner({ tone, text });
       setEditError('');
     },
@@ -121,9 +129,22 @@ export default function SeekerProfilePage() {
   const [shareOpen, setShareOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [copiedProfileLink, setCopiedProfileLink] = useState(false);
+  const [followRequests, setFollowRequests] = useState<FollowRequestItem[]>([]);
+  const [requestBusyId, setRequestBusyId] = useState<number | null>(null);
+  const [connectionsModal, setConnectionsModal] = useState<'followers' | 'following' | null>(null);
 
   useEffect(() => {
-    if (user) setProfile(user);
+    if (user) {
+      setProfile((current) =>
+        current
+          ? {
+              ...user,
+              avatar_url: user.avatar_url || current.avatar_url,
+              cover_url: user.cover_url || current.cover_url,
+            }
+          : user,
+      );
+    }
   }, [user]);
 
   const loadApps = useCallback(async () => {
@@ -138,14 +159,33 @@ export default function SeekerProfilePage() {
     }
   }, []);
 
+  const loadFollowRequests = useCallback(async () => {
+    try {
+      const res = await api.social.followRequests();
+      setFollowRequests(res.incoming);
+    } catch {
+      // Optional supplementary social panel.
+    }
+  }, []);
+
   useEffect(() => {
     void api.meta().then(setMeta).catch(() => undefined);
     void (async () => {
       const fresh = await refreshUser();
-      if (fresh) setProfile(fresh);
-      await loadApps();
+      if (fresh) {
+        setProfile((current) =>
+          current
+            ? {
+                ...fresh,
+                avatar_url: fresh.avatar_url || current.avatar_url,
+                cover_url: fresh.cover_url || current.cover_url,
+              }
+            : fresh,
+        );
+      }
+      await Promise.all([loadApps(), loadFollowRequests()]);
     })();
-  }, [loadApps, refreshUser]);
+  }, [loadApps, loadFollowRequests, refreshUser]);
 
   const seeker = profile?.seeker_profile ?? null;
   const domains = meta?.domains ?? FALLBACK_DOMAINS;
@@ -224,9 +264,12 @@ export default function SeekerProfilePage() {
       const prepared = await prepareImageUpload(file, 'avatar');
       const form = new FormData();
       form.append('file', prepared);
+      const currentCover = profileRef.current?.cover_url || '';
+      if (currentCover) form.append('preserve_cover_url', currentCover);
       const result = await api.profile.uploadAvatar(form);
-      updateUser(result.user);
-      setProfile(result.user);
+      const merged = !result.user.cover_url && currentCover ? { ...result.user, cover_url: currentCover } : result.user;
+      updateUser(merged);
+      setProfile(merged);
       setBanner({ tone: 'success', text: 'Profile photo updated.' });
     } catch (err) {
       fail(errorMessage(err, 'Could not upload your profile photo.'));
@@ -308,6 +351,36 @@ export default function SeekerProfilePage() {
       setRejError(errorMessage(err, 'Could not log this feedback.'));
     } finally {
       setRejBusy(false);
+    }
+  };
+
+  const handleAcceptRequest = async (requestId: number) => {
+    setRequestBusyId(requestId);
+    try {
+      const res = await api.social.acceptFollowRequest(requestId);
+      setFollowRequests((current) => current.filter((item) => item.id !== requestId));
+      setProfile((current) =>
+        current ? { ...current, followers_count: res.followers_count, following_count: res.following_count } : current,
+      );
+      setBanner({ tone: 'success', text: 'Follow request accepted.' });
+      await refreshUser();
+    } catch (err) {
+      setBanner({ tone: 'error', text: errorMessage(err, 'Could not accept follow request.') });
+    } finally {
+      setRequestBusyId(null);
+    }
+  };
+
+  const handleDeclineRequest = async (requestId: number) => {
+    setRequestBusyId(requestId);
+    try {
+      await api.social.declineFollowRequest(requestId);
+      setFollowRequests((current) => current.filter((item) => item.id !== requestId));
+      setBanner({ tone: 'info', text: 'Follow request declined.' });
+    } catch (err) {
+      setBanner({ tone: 'error', text: errorMessage(err, 'Could not decline follow request.') });
+    } finally {
+      setRequestBusyId(null);
     }
   };
 
@@ -394,6 +467,20 @@ export default function SeekerProfilePage() {
               <h1 className="font-display text-2xl font-bold tracking-tight text-ink">{profile.name}</h1>
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Open to opportunities</span>
               <StarRatingBadge avg={profile.rating_avg ?? 0} count={profile.rating_count ?? 0} />
+              <button
+                type="button"
+                onClick={() => setConnectionsModal('followers')}
+                className="chip font-bold text-ink transition hover:border-ink/30 hover:bg-cloud"
+              >
+                <Users className="h-3.5 w-3.5" /> {profile.followers_count ?? 0} follower{(profile.followers_count ?? 0) === 1 ? '' : 's'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConnectionsModal('following')}
+                className="chip font-bold text-ink transition hover:border-ink/30 hover:bg-cloud"
+              >
+                {profile.following_count ?? 0} following
+              </button>
             </div>
             <p className="mt-1 text-sm text-ink-soft">{profile.headline || 'Add a headline to tell recruiters what you do.'}</p>
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-soft">
@@ -440,6 +527,13 @@ export default function SeekerProfilePage() {
       </section>
 
       {/* Details + completeness */}
+      <FollowRequestsPanel
+        requests={followRequests}
+        busyId={requestBusyId}
+        onAccept={(id) => void handleAcceptRequest(id)}
+        onDecline={(id) => void handleDeclineRequest(id)}
+      />
+
       <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
           <section className="card card-pad">
@@ -930,6 +1024,14 @@ export default function SeekerProfilePage() {
         subtitle="Scan a SkillPulse profile QR or certificate verification QR"
         onClose={() => setScannerOpen(false)}
         onProfileFound={(id) => navigate(`/app/profile/${id}`)}
+      />
+
+      <ProfileConnectionsModal
+        open={Boolean(connectionsModal)}
+        userId={profile.id}
+        userName={profile.name}
+        initialKind={connectionsModal ?? 'followers'}
+        onClose={() => setConnectionsModal(null)}
       />
 
       <Modal

@@ -1,10 +1,11 @@
-import { ArrowLeft, MessageSquare, QrCode, ScanLine, UserCheck, UserPlus } from 'lucide-react';
+import { ArrowLeft, Clock, MessageSquare, QrCode, ScanLine, UserCheck, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { ProfileCoverBanner } from '../components/ProfileCover';
 import { ProfileShareModal, QrScannerModal } from '../components/QrToolsModal';
+import { ProfileConnectionsModal } from '../components/SocialConnectionsModal';
 import { EmptyState, Notice, PageLoader } from '../components/ui';
-import { ProfileCardContent, profileTitle } from '../components/UserProfileModal';
+import { followButtonLabel, ProfileCardContent, profileTitle } from '../components/UserProfileModal';
 import { useAuth } from '../context/AuthContext';
 import { api, mediaUrl } from '../lib/api';
 import { errorMessage } from '../lib/errors';
@@ -20,14 +21,17 @@ export default function PublicProfilePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [followBusy, setFollowBusy] = useState(false);
+  const [acceptBusy, setAcceptBusy] = useState(false);
   const [chatBusy, setChatBusy] = useState(false);
   const [rateBusy, setRateBusy] = useState(false);
   const [showAllPosts, setShowAllPosts] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [connectionsKind, setConnectionsKind] = useState<'followers' | 'following' | null>(null);
 
   useEffect(() => {
     setShowAllPosts(false);
+    setConnectionsKind(null);
     if (!Number.isFinite(targetId) || targetId <= 0) {
       setLoading(false);
       setError('Invalid profile link.');
@@ -91,13 +95,28 @@ export default function PublicProfilePage() {
       setProfile({
         ...profile,
         is_following: res.following,
+        follow_status: res.follow_status ?? (res.following ? 'accepted' : res.requested ? 'pending' : 'none'),
+        is_mutual: res.is_mutual ?? false,
         followers_count: res.followers_count,
         following_count: res.following_count,
       });
     } catch (err) {
-      setError(errorMessage(err, 'Could not update follow status.'));
+      setError(errorMessage(err, 'Could not update follow request.'));
     } finally {
       setFollowBusy(false);
+    }
+  };
+
+  const acceptIncomingRequest = async (requestId: number) => {
+    setAcceptBusy(true);
+    setError('');
+    try {
+      await api.social.acceptFollowRequest(requestId);
+      setProfile(await api.social.profile(profile.id));
+    } catch (err) {
+      setError(errorMessage(err, 'Could not accept follow request.'));
+    } finally {
+      setAcceptBusy(false);
     }
   };
 
@@ -132,6 +151,9 @@ export default function PublicProfilePage() {
     }
   };
 
+  const isPending = profile.follow_status === 'pending';
+  const isAccepted = Boolean(profile.is_following || profile.follow_status === 'accepted');
+
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -159,10 +181,16 @@ export default function PublicProfilePage() {
                 type="button"
                 onClick={() => void toggleFollow()}
                 disabled={followBusy}
-                className={profile.is_following ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'}
+                className={isAccepted || isPending ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'}
               >
-                {profile.is_following ? <UserCheck className="h-3.5 w-3.5" /> : <UserPlus className="h-3.5 w-3.5" />}
-                {followBusy ? '…' : profile.is_following ? 'Following' : 'Follow'}
+                {isAccepted ? (
+                  <UserCheck className="h-3.5 w-3.5" />
+                ) : isPending ? (
+                  <Clock className="h-3.5 w-3.5" />
+                ) : (
+                  <UserPlus className="h-3.5 w-3.5" />
+                )}
+                {followButtonLabel(profile, followBusy)}
               </button>
               <button type="button" onClick={() => void startChat()} disabled={chatBusy} className="btn-coral btn-sm">
                 <MessageSquare className="h-3.5 w-3.5" /> {chatBusy ? 'Opening…' : 'Message'}
@@ -174,8 +202,11 @@ export default function PublicProfilePage() {
             profile={profile}
             showAllPosts={showAllPosts}
             rateBusy={rateBusy}
+            requestActionBusy={acceptBusy}
             onToggleShowAllPosts={() => setShowAllPosts((v) => !v)}
             onRate={(stars) => void rateProfile(stars)}
+            onOpenConnections={(kind) => setConnectionsKind(kind)}
+            onAcceptIncomingRequest={(requestId) => void acceptIncomingRequest(requestId)}
           />
         </div>
       </section>
@@ -193,6 +224,14 @@ export default function PublicProfilePage() {
         }}
         onClose={() => setShareOpen(false)}
         onOpenScanner={() => setScannerOpen(true)}
+      />
+
+      <ProfileConnectionsModal
+        open={Boolean(connectionsKind)}
+        userId={profile.id}
+        userName={profileTitle(profile)}
+        initialKind={connectionsKind ?? 'followers'}
+        onClose={() => setConnectionsKind(null)}
       />
 
       <QrScannerModal

@@ -47,13 +47,46 @@ def test_directory_lists_people_for_seekers_and_follow_toggles(client: TestClien
     assert {person["id"] for person in people} == {1, 2, 4}
     assert all(person["is_self"] is False for person in people)
 
-    first = client.post("/api/social/follow/1", headers=seeker)
-    assert first.status_code == 200, first.text
-    assert first.json()["following"] is True
-    assert first.json()["followers_count"] == 1
+    # 1. Sending follow sends a pending follow request (followers_count remains 0 until accepted).
+    req = client.post("/api/social/follow/1", headers=seeker)
+    assert req.status_code == 200, req.text
+    assert req.json()["following"] is False
+    assert req.json()["follow_status"] == "pending"
+    assert req.json()["requested"] is True
+    assert req.json()["followers_count"] == 0
 
+    # Target user sees the incoming follow request and accepts it.
+    incoming = client.get("/api/social/follow-requests", headers=provider)
+    assert incoming.status_code == 200, incoming.text
+    assert incoming.json()["incoming_count"] == 1
+    request_id = incoming.json()["incoming"][0]["id"]
+    accepted = client.post(f"/api/social/follow-requests/{request_id}/accept", headers=provider)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["follow_status"] == "accepted"
+    assert accepted.json()["followers_count"] == 1
+
+    # 2. One-way follow cannot view target's followers/following list until mutual follow!
+    locked = client.get("/api/social/profiles/1/connections?kind=followers", headers=seeker)
+    assert locked.status_code == 200
+    assert locked.json()["allowed"] is False
+    assert locked.json()["reason"] == "mutual_follow_required"
+
+    # Reverse follow request + accept unlocks mutual connections and public performance/strength stats.
+    rev_req = client.post("/api/social/follow/3", headers=provider)
+    assert rev_req.json()["follow_status"] == "pending"
+    seeker_reqs = client.get("/api/social/follow-requests", headers=seeker).json()
+    assert seeker_reqs["incoming_count"] == 1
+    client.post(f"/api/social/follow-requests/{seeker_reqs['incoming'][0]['id']}/accept", headers=seeker)
+
+    unlocked = client.get("/api/social/profiles/1/connections?kind=followers", headers=seeker)
+    assert unlocked.status_code == 200
+    assert unlocked.json()["allowed"] is True
+    assert len(unlocked.json()["items"]) == 1
+
+    # Unfollow removes the accepted follow edge cleanly.
     again = client.post("/api/social/follow/1", headers=seeker)
     assert again.json()["following"] is False
+    assert again.json()["follow_status"] == "none"
     assert again.json()["followers_count"] == 0
 
     self_follow = client.post("/api/social/follow/3", headers=seeker)
@@ -63,8 +96,13 @@ def test_directory_lists_people_for_seekers_and_follow_toggles(client: TestClien
     assert profile.status_code == 200
     body = profile.json()
     assert body["company_name"] == "TechNova Labs"
+    assert "performance" in body
     assert "email" not in body and "phone" not in body
-    client.post("/api/social/follow/3", headers=provider)
+
+    seeker_card = client.get("/api/social/profiles/3", headers=provider)
+    assert seeker_card.status_code == 200
+    assert "profile_strength" in seeker_card.json()
+    assert isinstance(seeker_card.json()["profile_strength"]["checklist"], list)
 
 
 def test_messages_attachments_unread_and_realtime(client: TestClient):

@@ -5,6 +5,7 @@ import {
   Briefcase,
   Building2,
   Check,
+  Clock,
   ExternalLink,
   Filter,
   Github,
@@ -26,12 +27,13 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Avatar, EmptyState, FitPill, Modal, Notice, ProviderBlueBadge, ScoreBreakdown, StatusPill, VerifiedBadge } from './ui';
-import { StarRatingBadge, UserProfileModal } from './UserProfileModal';
+import { FollowRequestsPanel } from './SocialConnectionsModal';
+import { followButtonLabel, StarRatingBadge, UserProfileModal } from './UserProfileModal';
 import { useAuth } from '../context/AuthContext';
 import { api, mediaUrl } from '../lib/api';
 import { errorMessage } from '../lib/errors';
 import { compactNumber, cx, domainStyle, formatDate, timeAgo } from '../lib/format';
-import type { Application, DirectoryResponse, Job, Meta, ProfileCard, SeekerCandidate } from '../types';
+import type { Application, DirectoryResponse, FollowRequestItem, Job, Meta, ProfileCard, SeekerCandidate } from '../types';
 
 const FALLBACK_DOMAINS = ['Cybersecurity', 'Data Analysis', 'Full-Stack', 'AI/ML', 'Cloud/DevOps'];
 
@@ -39,11 +41,6 @@ type TabKey = 'roles' | 'companies' | 'people' | 'applications' | 'candidates';
 
 function profileTitle(card: ProfileCard): string {
   return card.role === 'job_provider' ? card.company_name || card.name : card.name;
-}
-
-function followLabel(following: boolean, busy: boolean): string {
-  if (busy) return '…';
-  return following ? 'Following' : 'Follow';
 }
 
 export function DirectoryView({ audience }: { audience: 'seeker' | 'provider' }) {
@@ -75,6 +72,9 @@ export function DirectoryView({ audience }: { audience: 'seeker' | 'provider' })
   const [followBusyId, setFollowBusyId] = useState<number | null>(null);
   const [chatBusyId, setChatBusyId] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [followRequests, setFollowRequests] = useState<FollowRequestItem[]>([]);
+  const [requestBusyId, setRequestBusyId] = useState<number | null>(null);
+  const preferPeopleInitial = Boolean((location.state as { preferPeople?: unknown } | null)?.preferPeople);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 250);
@@ -83,15 +83,20 @@ export function DirectoryView({ audience }: { audience: 'seeker' | 'provider' })
 
   // A search from the top bar sends its text here, even when this page is already open.
   useEffect(() => {
-    const next = (location.state as { query?: unknown } | null)?.query;
-    if (typeof next === 'string') {
-      setQuery(next);
-      setDebouncedQuery(next.trim());
+    const state = location.state as { query?: unknown; preferPeople?: unknown } | null;
+    if (typeof state?.query === 'string') {
+      setQuery(state.query);
+      setDebouncedQuery(state.query.trim());
     }
+    if (state?.preferPeople) setTab('people');
   }, [location.key]);
 
   useEffect(() => {
     void api.meta().then(setMeta).catch(() => undefined);
+    void api.social
+      .followRequests()
+      .then((res) => setFollowRequests(res.incoming))
+      .catch(() => undefined);
   }, []);
 
   const loadApplications = useCallback(async () => {
@@ -120,7 +125,27 @@ export function DirectoryView({ audience }: { audience: 'seeker' | 'provider' })
     api
       .directory(params)
       .then((result) => {
-        if (!cancelled) setData(result);
+        if (cancelled) return;
+        setData(result);
+        if (debouncedQuery || preferPeopleInitial) {
+          const activeCount =
+            tab === 'roles'
+              ? result.jobs.length
+              : tab === 'companies'
+                ? result.companies.length
+                : tab === 'candidates'
+                  ? result.candidates.length
+                  : tab === 'applications'
+                    ? result.applications?.length ?? 0
+                    : result.profiles?.length ?? 0;
+          if ((preferPeopleInitial || activeCount === 0) && (result.profiles?.length ?? 0) > 0) {
+            setTab('people');
+          } else if (activeCount === 0 && result.jobs.length > 0) {
+            setTab('roles');
+          } else if (activeCount === 0 && result.companies.length > 0) {
+            setTab('companies');
+          }
+        }
       })
       .catch((err) => {
         if (!cancelled) setError(errorMessage(err, 'Could not load the directory.'));
@@ -172,15 +197,55 @@ export function DirectoryView({ audience }: { audience: 'seeker' | 'provider' })
     setNotice('');
     try {
       const result = await api.social.follow(userId);
+      const nextStatus = result.follow_status ?? (result.following ? 'accepted' : result.requested ? 'pending' : 'none');
       const patch = (card: ProfileCard): ProfileCard =>
         card.id === userId
-          ? { ...card, is_following: result.following, followers_count: result.followers_count, following_count: result.following_count }
+          ? {
+              ...card,
+              is_following: result.following,
+              follow_status: nextStatus,
+              is_mutual: result.is_mutual ?? false,
+              followers_count: result.followers_count,
+              following_count: result.following_count,
+            }
           : card;
       setData((current) => (current ? { ...current, profiles: (current.profiles ?? []).map(patch) } : current));
+      setNotice(
+        result.requested
+          ? 'Follow request sent. They will appear in your Following list once accepted.'
+          : 'Follow request cancelled / unfollowed.',
+      );
     } catch (err) {
-      setNotice(errorMessage(err, 'Could not update follow.'));
+      setNotice(errorMessage(err, 'Could not update follow request.'));
     } finally {
       setFollowBusyId(null);
+    }
+  };
+
+  const acceptIncomingRequest = async (requestId: number) => {
+    setRequestBusyId(requestId);
+    try {
+      await api.social.acceptFollowRequest(requestId);
+      setFollowRequests((current) => current.filter((item) => item.id !== requestId));
+      setReloadKey((k) => k + 1);
+      setNotice('Follow request accepted.');
+    } catch (err) {
+      setNotice(errorMessage(err, 'Could not accept follow request.'));
+    } finally {
+      setRequestBusyId(null);
+    }
+  };
+
+  const declineIncomingRequest = async (requestId: number) => {
+    setRequestBusyId(requestId);
+    try {
+      await api.social.declineFollowRequest(requestId);
+      setFollowRequests((current) => current.filter((item) => item.id !== requestId));
+      setNotice('Follow request declined.');
+    } catch (err) {
+      setNotice(errorMessage(err, 'Could not decline follow request.'));
+    } finally {
+      setRequestBusyId(null);
     }
   };
 
@@ -217,17 +282,19 @@ export function DirectoryView({ audience }: { audience: 'seeker' | 'provider' })
 
   const renderProfileActions = (card: ProfileCard, size: 'sm' | 'md' = 'sm') => {
     if (card.is_self) return null;
+    const isPending = card.follow_status === 'pending';
+    const isAccepted = card.is_following || card.follow_status === 'accepted';
     return (
       <>
         <button
           type="button"
           onClick={() => void toggleFollow(card.id)}
           disabled={followBusyId === card.id}
-          aria-pressed={card.is_following}
-          className={cx(size === 'sm' ? 'btn-sm' : '', card.is_following ? 'btn-secondary' : 'btn-primary')}
+          aria-pressed={isAccepted || isPending}
+          className={cx(size === 'sm' ? 'btn-sm' : '', isAccepted || isPending ? 'btn-secondary' : 'btn-primary')}
         >
-          {card.is_following ? <UserCheck className="h-3.5 w-3.5" /> : <UserPlus className="h-3.5 w-3.5" />}
-          {followLabel(card.is_following, followBusyId === card.id)}
+          {isAccepted ? <UserCheck className="h-3.5 w-3.5" /> : isPending ? <Clock className="h-3.5 w-3.5" /> : <UserPlus className="h-3.5 w-3.5" />}
+          {followButtonLabel(card, followBusyId === card.id)}
         </button>
         <button type="button" onClick={() => void startChat(card.id)} disabled={chatBusyId === card.id} className={cx(size === 'sm' ? 'btn-sm' : '', 'btn-secondary')}>
           <MessageSquare className="h-3.5 w-3.5" /> {chatBusyId === card.id ? 'Opening…' : 'Message'}
@@ -499,10 +566,17 @@ export function DirectoryView({ audience }: { audience: 'seeker' | 'provider' })
 
           {/* --------------------------------------------------------------- People */}
           {tab === 'people' && (
-            people.length > 0 ? (
+            <>
+              <FollowRequestsPanel
+                requests={followRequests}
+                busyId={requestBusyId}
+                onAccept={(id) => void acceptIncomingRequest(id)}
+                onDecline={(id) => void declineIncomingRequest(id)}
+              />
+              {people.length > 0 ? (
               <>
                 <Notice tone="info">
-                  Follow accounts to keep up with their work, or press Message to open a private chat. Public profiles never show email, phone or resume files.
+                  Send a follow request to connect with people, or press Message to open a private chat. Public profiles never show email, phone or resume files.
                 </Notice>
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {people.map((person) => {
@@ -591,7 +665,8 @@ export function DirectoryView({ audience }: { audience: 'seeker' | 'provider' })
                 text={hasFilters ? 'Try a broader keyword, another track or reset the filters.' : 'Profiles appear here when members join SkillPulse.'}
                 action={hasFilters ? <button type="button" className="btn-secondary btn-sm" onClick={resetFilters}>Reset filters</button> : undefined}
               />
-            )
+            )}
+            </>
           )}
 
           {/* --------------------------------------------------------- Applications */}

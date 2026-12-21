@@ -63,10 +63,14 @@ const AVATAR_TONES = [
 ];
 
 export function Avatar({ name, src, size = 'md', className }: { name: string; src?: string | null; size?: keyof typeof AVATAR_SIZES; className?: string }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    setBroken(false);
+  }, [src]);
   const tone = AVATAR_TONES[Math.abs(Array.from(name).reduce((sum, char) => sum + char.charCodeAt(0), 0)) % AVATAR_TONES.length];
   return (
     <span className={cx('relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br font-display font-bold text-white', tone, AVATAR_SIZES[size], className)}>
-      {src ? <img src={src} alt={name} className="h-full w-full object-cover" /> : initials(name)}
+      {src && !broken ? <img src={src} alt={name} onError={() => setBroken(true)} className="h-full w-full object-cover" /> : initials(name)}
     </span>
   );
 }

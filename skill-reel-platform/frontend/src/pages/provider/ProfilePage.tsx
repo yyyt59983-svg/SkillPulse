@@ -28,6 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { useNavigate } from 'react-router-dom';
 import { ProfileCoverBanner, ProfileCoverModalRow, useCoverUpload } from '../../components/ProfileCover';
 import { ProfileShareModal, QrScannerModal } from '../../components/QrToolsModal';
+import { FollowRequestsPanel, ProfileConnectionsModal } from '../../components/SocialConnectionsModal';
 import { StarRatingBadge } from '../../components/UserProfileModal';
 import {
   Avatar,
@@ -46,7 +47,7 @@ import { api, mediaUrl } from '../../lib/api';
 import { errorMessage } from '../../lib/errors';
 import { compactNumber, cx, domainStyle, formatDate } from '../../lib/format';
 import { prepareImageUpload } from '../../lib/imageUpload';
-import type { ApplicationStatus, Meta, ProviderAnalytics, User } from '../../types';
+import type { ApplicationStatus, FollowRequestItem, Meta, ProviderAnalytics, User } from '../../types';
 
 const FALLBACK_DOMAINS = ['Cybersecurity', 'Data Analysis', 'Full-Stack', 'AI/ML', 'Cloud/DevOps'];
 const FUNNEL_STAGES: Array<{ key: ApplicationStatus; label: string; bar: string; text: string }> = [
@@ -93,11 +94,20 @@ export default function ProviderProfilePage() {
   const [deletingReel, setDeletingReel] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [followRequests, setFollowRequests] = useState<FollowRequestItem[]>([]);
+  const [requestBusyId, setRequestBusyId] = useState<number | null>(null);
+  const [connectionsModal, setConnectionsModal] = useState<'followers' | 'following' | null>(null);
+
+  const profileRef = useRef<User | null>(user);
+  profileRef.current = profile;
 
   const cover = useCoverUpload({
+    getAvatarUrl: () => profileRef.current?.avatar_url || '',
     onSuccess: (nextUser, text, tone) => {
-      updateUser(nextUser);
-      setProfile(nextUser);
+      const prevAvatar = profileRef.current?.avatar_url || '';
+      const merged = !nextUser.avatar_url && prevAvatar ? { ...nextUser, avatar_url: prevAvatar } : nextUser;
+      updateUser(merged);
+      setProfile(merged);
       setBanner({ tone, text });
       setEditError('');
     },
@@ -108,7 +118,17 @@ export default function ProviderProfilePage() {
   });
 
   useEffect(() => {
-    if (user) setProfile(user);
+    if (user) {
+      setProfile((current) =>
+        current
+          ? {
+              ...user,
+              avatar_url: user.avatar_url || current.avatar_url,
+              cover_url: user.cover_url || current.cover_url,
+            }
+          : user,
+      );
+    }
   }, [user]);
 
   const reloadAnalytics = useCallback(async () => {
@@ -124,11 +144,27 @@ export default function ProviderProfilePage() {
     void (async () => {
       setLoading(true);
       try {
-        const [metaRes, analyticsRes, profileRes] = await Promise.all([api.meta(), api.profile.analytics(), refreshUser()]);
+        const [metaRes, analyticsRes, profileRes, reqRes] = await Promise.all([
+          api.meta(),
+          api.profile.analytics(),
+          refreshUser(),
+          api.social.followRequests().catch(() => ({ incoming: [], outgoing: [], incoming_count: 0 })),
+        ]);
         if (!active) return;
         setMeta(metaRes);
         setAnalytics(analyticsRes);
-        if (profileRes) setProfile(profileRes);
+        setFollowRequests(reqRes.incoming);
+        if (profileRes) {
+          setProfile((current) =>
+            current
+              ? {
+                  ...profileRes,
+                  avatar_url: profileRes.avatar_url || current.avatar_url,
+                  cover_url: profileRes.cover_url || current.cover_url,
+                }
+              : profileRes,
+          );
+        }
       } catch (err) {
         if (active) setPageError(errorMessage(err, 'Could not load your company profile.'));
       } finally {
@@ -179,9 +215,12 @@ export default function ProviderProfilePage() {
       const prepared = await prepareImageUpload(file, 'avatar');
       const form = new FormData();
       form.append('file', prepared);
+      const currentCover = profileRef.current?.cover_url || '';
+      if (currentCover) form.append('preserve_cover_url', currentCover);
       const result = await api.profile.uploadAvatar(form);
-      updateUser(result.user);
-      setProfile(result.user);
+      const merged = !result.user.cover_url && currentCover ? { ...result.user, cover_url: currentCover } : result.user;
+      updateUser(merged);
+      setProfile(merged);
       setBanner({ tone: 'success', text: 'Company logo updated.' });
       await reloadAnalytics();
     } catch (err) {
@@ -253,6 +292,36 @@ export default function ProviderProfilePage() {
       setBanner({ tone: 'error', text: errorMessage(err, 'Could not verify the company.') });
     } finally {
       setVerifying(false);
+    }
+  };
+
+  const handleAcceptRequest = async (requestId: number) => {
+    setRequestBusyId(requestId);
+    try {
+      const res = await api.social.acceptFollowRequest(requestId);
+      setFollowRequests((current) => current.filter((item) => item.id !== requestId));
+      setProfile((current) =>
+        current ? { ...current, followers_count: res.followers_count, following_count: res.following_count } : current,
+      );
+      setBanner({ tone: 'success', text: 'Follow request accepted.' });
+      await refreshUser();
+    } catch (err) {
+      setBanner({ tone: 'error', text: errorMessage(err, 'Could not accept follow request.') });
+    } finally {
+      setRequestBusyId(null);
+    }
+  };
+
+  const handleDeclineRequest = async (requestId: number) => {
+    setRequestBusyId(requestId);
+    try {
+      await api.social.declineFollowRequest(requestId);
+      setFollowRequests((current) => current.filter((item) => item.id !== requestId));
+      setBanner({ tone: 'info', text: 'Follow request declined.' });
+    } catch (err) {
+      setBanner({ tone: 'error', text: errorMessage(err, 'Could not decline follow request.') });
+    } finally {
+      setRequestBusyId(null);
     }
   };
 
@@ -346,6 +415,20 @@ export default function ProviderProfilePage() {
               <span className="chip font-bold text-ink">
                 <Video className="h-3.5 w-3.5" /> {profile.posts_count ?? totalsForCards.reels} post{(profile.posts_count ?? totalsForCards.reels) === 1 ? '' : 's'} & reel{(profile.posts_count ?? totalsForCards.reels) === 1 ? '' : 's'}
               </span>
+              <button
+                type="button"
+                onClick={() => setConnectionsModal('followers')}
+                className="chip font-bold text-ink transition hover:border-ink/30 hover:bg-cloud"
+              >
+                <Users className="h-3.5 w-3.5" /> {profile.followers_count ?? 0} follower{(profile.followers_count ?? 0) === 1 ? '' : 's'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConnectionsModal('following')}
+                className="chip font-bold text-ink transition hover:border-ink/30 hover:bg-cloud"
+              >
+                {profile.following_count ?? 0} following
+              </button>
             </div>
             <p className="mt-1 text-sm font-medium text-ink-soft sm:text-base">{profile.headline || `${provider.industry || 'Company'} · hiring early-career talent`}</p>
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-soft">
@@ -380,6 +463,13 @@ export default function ProviderProfilePage() {
           )}
         </div>
       </section>
+
+      <FollowRequestsPanel
+        requests={followRequests}
+        busyId={requestBusyId}
+        onAccept={(id) => void handleAcceptRequest(id)}
+        onDecline={(id) => void handleDeclineRequest(id)}
+      />
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
         <StatCard label="Reel views" value={compactNumber(totalsForCards.views)} hint={`${totalsForCards.reels} reel${totalsForCards.reels === 1 ? '' : 's'} published`} icon={Eye} tone="ink" />
@@ -631,6 +721,14 @@ export default function ProviderProfilePage() {
         subtitle="Scan a SkillPulse profile QR or certificate verification QR"
         onClose={() => setScannerOpen(false)}
         onProfileFound={(id) => navigate(`/app/profile/${id}`)}
+      />
+
+      <ProfileConnectionsModal
+        open={Boolean(connectionsModal)}
+        userId={profile.id}
+        userName={provider.company_name}
+        initialKind={connectionsModal ?? 'followers'}
+        onClose={() => setConnectionsModal(null)}
       />
 
       <Modal

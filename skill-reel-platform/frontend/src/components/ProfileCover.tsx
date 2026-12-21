@@ -10,10 +10,11 @@ import { Spinner } from './ui';
 interface UseCoverActionsArgs {
   onSuccess: (user: User, message: string, tone: 'success' | 'info') => void;
   onError: (message: string) => void;
+  getAvatarUrl?: () => string;
 }
 
 /** Shared upload/remove state and hidden input ref for profile background cover images. */
-export function useCoverUpload({ onSuccess, onError }: UseCoverActionsArgs) {
+export function useCoverUpload({ onSuccess, onError, getAvatarUrl }: UseCoverActionsArgs) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -26,8 +27,12 @@ export function useCoverUpload({ onSuccess, onError }: UseCoverActionsArgs) {
       const prepared = await prepareImageUpload(file, 'cover');
       const form = new FormData();
       form.append('file', prepared);
+      const preservedAvatar = getAvatarUrl?.() || '';
+      if (preservedAvatar) form.append('preserve_avatar_url', preservedAvatar);
       const result = await api.profile.uploadCover(form);
-      onSuccess(result.user, 'Background cover updated.', 'success');
+      const nextUser =
+        !result.user.avatar_url && preservedAvatar ? { ...result.user, avatar_url: preservedAvatar } : result.user;
+      onSuccess(nextUser, 'Background cover updated.', 'success');
     } catch (err) {
       onError(errorMessage(err, 'Could not upload your background cover.'));
     } finally {
@@ -40,7 +45,9 @@ export function useCoverUpload({ onSuccess, onError }: UseCoverActionsArgs) {
     setBusy(true);
     try {
       const updated = await api.profile.update({ cover_url: '' });
-      onSuccess(updated, 'Background cover removed.', 'info');
+      const preservedAvatar = getAvatarUrl?.() || '';
+      const nextUser = !updated.avatar_url && preservedAvatar ? { ...updated, avatar_url: preservedAvatar } : updated;
+      onSuccess(nextUser, 'Background cover removed.', 'info');
     } catch (err) {
       onError(errorMessage(err, 'Could not remove your background cover.'));
     } finally {
