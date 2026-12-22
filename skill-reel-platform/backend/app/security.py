@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 import jwt
 from fastapi import HTTPException, Request, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from .config import settings
@@ -64,11 +64,19 @@ def is_gmail(email: str) -> bool:
 def email_in_use(db: Session, email: str, exclude_user_id: int | None = None) -> bool:
     from .models import User
 
-    wanted_canonical = canonical_gmail(email)
-    for row in db.scalars(select(User)).all():
-        if exclude_user_id is not None and row.id == exclude_user_id:
+    cleaned = email.strip().lower()
+    exact_stmt = select(User.id).where(func.lower(User.email) == cleaned)
+    if exclude_user_id is not None:
+        exact_stmt = exact_stmt.where(User.id != exclude_user_id)
+    if db.scalars(exact_stmt).first() is not None:
+        return True
+
+    wanted_canonical = canonical_gmail(cleaned)
+    rows = db.execute(select(User.id, User.email)).all()
+    for uid, row_email in rows:
+        if exclude_user_id is not None and uid == exclude_user_id:
             continue
-        if row.email.lower() == email.lower() or canonical_gmail(row.email) == wanted_canonical:
+        if canonical_gmail(row_email) == wanted_canonical:
             return True
     return False
 
@@ -79,10 +87,17 @@ def phone_in_use(db: Session, normalized_phone: str, exclude_user_id: int | None
 
     if not normalized_phone:
         return False
-    for row in db.scalars(select(User).where(User.phone != "")).all():
-        if exclude_user_id is not None and row.id == exclude_user_id:
+    exact_stmt = select(User.id).where(User.phone == normalized_phone)
+    if exclude_user_id is not None:
+        exact_stmt = exact_stmt.where(User.id != exclude_user_id)
+    if db.scalars(exact_stmt).first() is not None:
+        return True
+
+    rows = db.execute(select(User.id, User.phone).where(User.phone != "")).all()
+    for uid, row_phone in rows:
+        if exclude_user_id is not None and uid == exclude_user_id:
             continue
-        if normalize_phone(row.phone) == normalized_phone:
+        if normalize_phone(row_phone) == normalized_phone:
             return True
     return False
 

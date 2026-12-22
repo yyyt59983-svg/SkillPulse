@@ -2,7 +2,8 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -35,6 +36,7 @@ from ..security import (
     validate_strong_password,
     verify_otp_token,
     verify_password,
+    verify_totp,
 )
 from ..serializers import user_out
 from ..services import taxonomy
@@ -185,13 +187,16 @@ def _verify_auth_exchange(
         )
     except HTTPException as exc:
         if otp_token.strip() and exc.status_code == 400 and "request" in str(exc.detail).lower():
-            return verify_otp_token(
+            meta = verify_otp_token(
                 otp_token.strip(),
                 subject_key,
                 purpose,
                 email_code,
                 email_preverified=email_preverified,
             )
+            if totp_secret and not phone_preverified and not verify_totp(totp_secret, phone_code):
+                raise HTTPException(status_code=400, detail="Incorrect Authenticator App verification code.")
+            return meta
         raise
 
 
@@ -304,7 +309,11 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
         db.add(provider)
 
     record_security_event(db, user.id, "account_registered", f"Registered {user.role} via dual Email+Phone OTP ({email})", request)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account with this Gmail already exists.") from exc
     db.refresh(user)
     token = issue_session_token(db, user, request)
     return {"access_token": token, "token_type": "bearer", "user": user_out(db, user)}
@@ -386,15 +395,17 @@ def _find_user_by_identifier(db: Session, identifier: str) -> User | None:
     if not ident:
         return None
     if "@" in ident:
-        return db.scalars(select(User).where(User.email == ident.lower())).first()
+        return db.scalars(select(User).where(func.lower(User.email) == ident.lower())).first()
     wanted = normalize_phone(ident)
     wanted_digits = re.sub(r"\D", "", wanted)
     if len(wanted_digits) < 10:
         return None
-    for user in db.scalars(select(User).where(User.phone != "")).all():
-        stored = normalize_phone(user.phone)
-        if stored == wanted:
-            return user
+    exact = db.scalars(select(User).where(User.phone == wanted)).first()
+    if exact is not None:
+        return exact
+    for uid, row_phone in db.execute(select(User.id, User.phone).where(User.phone != "")).all():
+        if normalize_phone(row_phone) == wanted:
+            return db.get(User, uid)
     return None
 
 

@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import settings
+from .config import IS_VERCEL, settings
 from .database import SessionLocal, engine, init_db
 from .middleware import SecurityLayerMiddleware
 from .routers import ai, auth, certifications, directory, jobs, messages, profile, reels, settings as settings_router, social
@@ -25,10 +25,22 @@ settings.upload_path.mkdir(parents=True, exist_ok=True)
 async def lifespan(_: FastAPI):
     import asyncio
     from contextlib import suppress
+    import time
 
-    init_db()
-    with SessionLocal() as db:
-        purge_expired_deleted_accounts(db)
+    for attempt in range(5):
+        try:
+            init_db()
+            break
+        except Exception:  # noqa: BLE001
+            if attempt == 4:
+                raise
+            time.sleep(min(4.0, 0.5 * (attempt + 1)))
+
+    try:
+        with SessionLocal() as db:
+            purge_expired_deleted_accounts(db)
+    except Exception:  # noqa: BLE001
+        pass
     hub.set_loop(asyncio.get_running_loop())
 
     async def _purge_loop() -> None:
@@ -40,13 +52,14 @@ async def lifespan(_: FastAPI):
             except Exception:  # noqa: BLE001
                 pass
 
-    purge_task = asyncio.create_task(_purge_loop())
+    purge_task = None if IS_VERCEL else asyncio.create_task(_purge_loop())
     try:
         yield
     finally:
-        purge_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await purge_task
+        if purge_task is not None:
+            purge_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await purge_task
 
 
 app = FastAPI(

@@ -961,3 +961,52 @@ def test_vercel_ephemeral_session_cross_container_persistence(client: TestClient
     assert out.status_code == 200
     assert client.get("/api/auth/me", headers=headers).status_code == 401
 
+
+def test_multi_login_rate_limiter_isolation_and_cross_worker_otp(client: TestClient):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.database import init_db
+    from app.security import otp_store
+
+    # Repeated/parallel init_db calls remain idempotent under concurrent cold starts.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(init_db, True) for _ in range(4)]
+        for fut in futures:
+            fut.result()
+
+    # Cross-worker OTP verification: issue OTP (simulating worker 1), wipe worker RAM, verify via otp_token (worker 2).
+    user_email = "worker.pool@gmail.com"
+    reg = _register_gmail(client, user_email, password="WorkerPass@2026", phone="+91 98111 22334")
+    assert reg.status_code == 201, reg.text
+
+    otp_req = client.post("/api/auth/otp/request", json={"identifier": user_email})
+    assert otp_req.status_code == 200, otp_req.text
+    otp_body = otp_req.json()
+    otp_store._codes.clear()
+    otp_verify = client.post(
+        "/api/auth/otp/verify",
+        json={
+            "identifier": user_email,
+            "email_code": otp_body["dev_email_code"],
+            "otp_token": otp_body["otp_token"],
+        },
+    )
+    assert otp_verify.status_code == 200, otp_verify.text
+    token_a = otp_verify.json()["access_token"]
+
+    # Second simultaneous user sharing the same client IP gets an isolated authenticated rate-limit bucket.
+    reg_b = _register_gmail(client, "worker.peer@gmail.com", password="WorkerPass@2026", phone="+91 98111 22335")
+    assert reg_b.status_code == 201, reg_b.text
+    token_b = reg_b.json()["access_token"]
+
+    rate_limiter.reset()
+    headers_a = {"Authorization": f"Bearer {token_a}"}
+    headers_b = {"Authorization": f"Bearer {token_b}"}
+    for _ in range(rate_limiter.sensitive_limit):
+        assert client.get("/api/auth/me", headers=headers_a).status_code == 200
+    assert client.get("/api/auth/me", headers=headers_a).status_code == 429
+    # Peer user behind the same shared campus/office IP still authenticates without 429.
+    assert client.get("/api/auth/me", headers=headers_b).status_code == 200
+    rate_limiter.reset()
+
+

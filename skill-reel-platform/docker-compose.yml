@@ -1,6 +1,7 @@
 services:
   db:
     image: pgvector/pgvector:pg16
+    command: ["postgres", "-c", "max_connections=200"]
     environment:
       POSTGRES_DB: skillpulse
       POSTGRES_USER: skillpulse
@@ -14,22 +15,39 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+    restart: unless-stopped
 
   backend:
     build:
       context: ./backend
     environment:
       DATABASE_URL: postgresql+psycopg2://skillpulse:skillpulse@db:5432/skillpulse
-      SECRET_KEY: ${SECRET_KEY:-skillpulse-docker-demo-secret-change-me}
+      SECRET_KEY: ${SECRET_KEY:-skillpulse-docker-secret-change-in-production-2026}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-10080}
       UPLOAD_DIR: /app/uploads
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-80}
-      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-4}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173}
       EMBEDDING_DIM: ${EMBEDDING_DIM:-384}
       EMBEDDING_API_URL: ${EMBEDDING_API_URL:-}
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
-    command: sh -c "python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      OTP_DEV_MODE: ${OTP_DEV_MODE:-false}
+      OTP_REQUIRE_EXTERNAL: ${OTP_REQUIRE_EXTERNAL:-false}
+      BLOB_READ_WRITE_TOKEN: ${BLOB_READ_WRITE_TOKEN:-}
+    command: >
+      sh -c "python -m app.seed && exec uvicorn app.main:app
+      --host 0.0.0.0 --port 8000
+      --workers ${WEB_CONCURRENCY:-4}
+      --limit-concurrency 256
+      --backlog 2048
+      --timeout-keep-alive 30
+      --proxy-headers
+      --forwarded-allow-ips '*'"
     ports:
       - "8000:8000"
     volumes:
@@ -37,16 +55,25 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+    restart: unless-stopped
 
   frontend:
     build:
       context: ./frontend
       args:
-        VITE_API_URL: http://localhost:8000
+        VITE_API_URL: ""
     ports:
       - "5173:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   skillpulse_pgdata:

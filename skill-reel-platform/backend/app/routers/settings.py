@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -52,12 +53,20 @@ router = APIRouter(prefix="/api/settings", tags=["Account Settings"])
 
 def _settings_row(db: Session, user_id: int) -> UserSetting:
     row = db.get(UserSetting, user_id)
-    if row is None:
+    if row is not None:
+        return row
+    try:
         row = UserSetting(user_id=user_id)
         db.add(row)
         db.commit()
         db.refresh(row)
-    return row
+        return row
+    except IntegrityError:
+        db.rollback()
+        existing = db.get(UserSetting, user_id)
+        if existing is not None:
+            return existing
+        raise
 
 
 def _settings_out(row: UserSetting) -> dict:

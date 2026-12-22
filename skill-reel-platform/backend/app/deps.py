@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import IS_VERCEL, settings
@@ -39,15 +40,41 @@ def _materialize_ephemeral_vercel_user(db: Session, payload: dict) -> User | Non
         password_hash=hash_password("ephemeral-vercel-session"),
         token_version=int(payload.get("tv", 1) or 1),
     )
-    db.add(user)
-    db.flush()
-    if role == "job_seeker":
-        db.add(SeekerProfile(user_id=user.id, skills_json=[]))
-    else:
-        db.add(ProviderProfile(user_id=user.id, company_name=name))
-    db.commit()
-    db.refresh(user)
-    return user
+    try:
+        db.add(user)
+        db.flush()
+        if role == "job_seeker":
+            db.add(SeekerProfile(user_id=user.id, skills_json=[]))
+        else:
+            db.add(ProviderProfile(user_id=user.id, company_name=name))
+        db.commit()
+        db.refresh(user)
+        return user
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalars(select(User).where(User.email == email)).first()
+        if existing is not None:
+            return existing
+        fallback_user = User(
+            role=role,
+            name=name,
+            email=email,
+            password_hash=hash_password("ephemeral-vercel-session"),
+            token_version=int(payload.get("tv", 1) or 1),
+        )
+        try:
+            db.add(fallback_user)
+            db.flush()
+            if role == "job_seeker":
+                db.add(SeekerProfile(user_id=fallback_user.id, skills_json=[]))
+            else:
+                db.add(ProviderProfile(user_id=fallback_user.id, company_name=name))
+            db.commit()
+            db.refresh(fallback_user)
+            return fallback_user
+        except IntegrityError:
+            db.rollback()
+            return db.scalars(select(User).where(User.email == email)).first()
 
 
 def verify_token_session(db: Session, token: str, touch: bool = True) -> tuple[User, dict]:
@@ -118,8 +145,21 @@ def verify_token_session(db: Session, token: str, touch: bool = True) -> tuple[U
             if touch:
                 last_seen = as_utc(session.last_seen_at)
                 if last_seen is None or (now - last_seen) >= timedelta(seconds=60):
-                    session.last_seen_at = now
-                    db.commit()
+                    try:
+                        db.execute(
+                            update(AuthSession)
+                            .where(
+                                AuthSession.jti == jti,
+                                or_(
+                                    AuthSession.last_seen_at.is_(None),
+                                    AuthSession.last_seen_at <= now - timedelta(seconds=60),
+                                ),
+                            )
+                            .values(last_seen_at=now)
+                        )
+                        db.commit()
+                    except Exception:
+                        db.rollback()
 
     return user, payload
 
