@@ -44,6 +44,10 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       return;
     }
     let disposed = false;
+    let openedOnce = false;
+    let consecutiveFailures = 0;
+    const MAX_UNSUPPORTED_WS_ATTEMPTS = 3;
+
     const handleEvent = (event: RealtimeEvent) => {
       window.dispatchEvent(new CustomEvent<RealtimeEvent>('skillpulse:realtime', { detail: event }));
       if (event.type === 'message.new' || event.type === 'message.read') void refreshUnread();
@@ -52,11 +56,17 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       if (disposed) return;
       const token = localStorage.getItem(TOKEN_KEY);
       if (!token) return;
+      if (!openedOnce && consecutiveFailures >= MAX_UNSUPPORTED_WS_ATTEMPTS) {
+        // Serverless hosts (e.g. Vercel Functions) do not support stateful WebSockets; stop reconnect spam and use polling.
+        return;
+      }
       try {
         const socket = new WebSocket(realtimeWsUrl(token));
         socketRef.current = socket;
         socket.onopen = () => {
           if (disposed) return;
+          openedOnce = true;
+          consecutiveFailures = 0;
           setConnected(true);
         };
         socket.onmessage = (message) => {
@@ -72,19 +82,31 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           if (disposed) return;
           setConnected(false);
           socketRef.current = null;
-          retryRef.current = window.setTimeout(connect, 4000);
+          consecutiveFailures += 1;
+          if (!openedOnce && consecutiveFailures >= MAX_UNSUPPORTED_WS_ATTEMPTS) {
+            return;
+          }
+          const delay = Math.min(30_000, 4000 * consecutiveFailures);
+          retryRef.current = window.setTimeout(connect, delay);
         };
         socket.onerror = () => {
           socket.close();
         };
       } catch {
         setConnected(false);
-        retryRef.current = window.setTimeout(connect, 5000);
+        consecutiveFailures += 1;
+        if (openedOnce || consecutiveFailures < MAX_UNSUPPORTED_WS_ATTEMPTS) {
+          retryRef.current = window.setTimeout(connect, Math.min(30_000, 5000 * consecutiveFailures));
+        }
       }
     };
     connect();
     void refreshUnread();
-    const poll = window.setInterval(() => void refreshUnread(), 6000);
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshUnread();
+      }
+    }, 6000);
     pingRef.current = window.setInterval(() => {
       const socket = socketRef.current;
       if (socket && socket.readyState === WebSocket.OPEN) socket.send('ping');

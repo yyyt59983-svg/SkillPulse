@@ -153,7 +153,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       persistUserSnapshot(me);
       setUser(me);
       return me;
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        localStorage.removeItem(TOKEN_KEY);
+        persistUserSnapshot(null);
+        setUser(null);
+        return null;
+      }
       return readUserSnapshot();
     }
   }, []);
